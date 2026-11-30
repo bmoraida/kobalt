@@ -1,6 +1,10 @@
+#include "support/main_thread.h"
 #include "window.h"
 #include "services.h"
 #include "device.h"
+#include "folder_browser.h"
+#include "updater.h"
+#include "sleep_wallpapers.h"
 #include "pointer_cancellation.h"
 #include "qpa/sleep_frame.h"
 #include "platforms/standalone/canvas.h"
@@ -10,15 +14,25 @@
 #include "app/reader/views/annotation_exporter.h"
 #include "platform/api/reader_refresh.h"
 #include "ui/style/fonts.h"
+#include "support/strings.h"
+#include "reading/features.h"
+#include "platform/api/safe_area.h"
 #include <QCloseEvent>
 #include <QDir>
 #include <QFileInfo>
 #include <QLabel>
 #include <QTime>
 #include <QApplication>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QWindow>
+#include <QtMath>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QThreadPool>
+#include <QPointer>
+#include <QFile>
+#include <QJsonObject>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -41,12 +55,18 @@ public:
 };
 } // namespace
 
-Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString root)
+Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString root,
+               QString folderStorageRoot)
     : device(makeDevice()),
       controller(
               paths, std::move(fonts), std::move(placeholder),
-              [device = device, exports = paths.directory + QStringLiteral("/exports")] {
-                  auto services = readerServices(device);
+              [this, device = device, exports = paths.directory + QStringLiteral("/exports")] {
+                  auto services = readerServices(
+                          device, wallpapers ? wallpapers->directories() : QStringList());
+                  if (bottomBand > 0)
+                      services.safeArea = [band = bottomBand](QSize) {
+                          return SafeArea{ 0, band, 0 };
+                      };
                   services.annotationExporter = [exports](QWidget *widget) {
                       return reader::directoryAnnotationExporter(widget, exports);
                   };
@@ -92,7 +112,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     qApp->installEventFilter(this);
     start = new standalone::StartScreen(readerServices(device).presentation, store, {}, stack,
-                                        libraryRoot);
+                                        QString{});
     start->setLibraryExitAction([this] { close(); });
     start->setKeyboardFactory(readerServices(device).keyboard);
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
@@ -124,6 +144,247 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             [this](const QString &key) { openBook(key); });
     connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
     connect(start, &standalone::StartScreen::exitRequested, this, &Window::closeBook);
+    folderBrowser = new FolderBrowser(folderStorageRoot, this);
+    // The reader's own sleep pictures. A sleep in the Library shows one at random.
+    wallpapers = new SleepWallpapers(
+            QFileInfo(paths.directory).dir().filePath(QStringLiteral("sleep-wallpapers.json")),
+            QDir(folderStorageRoot).filePath(QStringLiteral("kobalt-wallpapers")), this);
+    prepareWallpaper();
+    auto *libraryView = start->library();
+    libraryView->chooseSleepWallpapers = [this, folderStorageRoot] {
+        const auto current = wallpapers->folder();
+        start->library()->showFolderPicker(
+                QFileInfo(current).isDir() ? current : folderStorageRoot,
+                strings::get("library.sleep_wallpapers"),
+                strings::get("sleep.kindle_wallpaper_folder_description"),
+                [this](const QString &path) { wallpapers->setFolder(path); });
+    };
+    libraryView->browseFolder = [this](const QString &path) {
+        const auto *picker = start->library()->findChild<QWidget *>("libraryFolderPicker");
+        folderBrowser->navigate(path, picker && picker->property("selectBook").toBool());
+    };
+    libraryView->chooseFolder = [this](const QString &path) { folderBrowser->select(path); };
+    libraryView->chooseBook = [this](const QString &path) { folderBrowser->selectBook(path); };
+    connect(folderBrowser, &FolderBrowser::bookSelected, this,
+            [this](const QString &path) { openBook(path); });
+    connect(folderBrowser, &FolderBrowser::loading, this,
+            [this](const QString &path) { start->library()->setFolderPickerLoading(path); });
+    connect(folderBrowser, &FolderBrowser::listed, this,
+            [this](const library::FolderLocation &location) {
+                start->library()->setFolderPickerLocation(location);
+            });
+    connect(folderBrowser, &FolderBrowser::selected, this, [this](const QString &path) {
+        if (closing)
+            return;
+        if (std::exchange(catalogFolderPending, false))
+            catalog->setFolder(path);
+        else
+            store.addFolder({ path, path.section('/', -1) });
+    });
+    connect(folderBrowser, &FolderBrowser::failed, this, [this] { catalogFolderPending = false; });
+    connect(folderBrowser, &FolderBrowser::failed, start,
+            &standalone::StartScreen::showLibraryError);
+    catalog = new opds::Browser(
+            QFileInfo(paths.directory).dir().filePath(QStringLiteral("opds.json")), &catalogNetwork,
+            this);
+    const auto chooseCatalogFolder = [this, folderStorageRoot] {
+        const auto current = catalog->folder();
+        start->library()->showFolderPicker(QFileInfo(current).isDir() ? current : folderStorageRoot,
+                                           false, true);
+    };
+    const auto editCatalogAccount = [this] {
+        const auto &account = catalog->account();
+        start->library()->showCatalogAccount(account.url.toString(), account.username,
+                                             account.password);
+    };
+    libraryView->editorKeyboard = readerServices(device).keyboard;
+    // Check for updates: the supervisor installs the newer package after Kobalt has exited.
+    updater = new Updater(qEnvironmentVariable("KOBALT_KINDLE_HOME"),
+                          qEnvironmentVariable("KOBALT_KINDLE_RUN_DIR"), &catalogNetwork, this);
+    if (updater->available())
+        libraryView->checkForUpdates = [this] {
+            if (!device->state().wifi.enabled) {
+                start->library()->showNotice(strings::get("update.title"),
+                                             strings::get("update.wifi_off"));
+                return;
+            }
+            start->library()->showNotice(strings::get("update.title"),
+                                         strings::get("update.checking"));
+            // This replaces a quiet check that is still running.
+            quietUpdateCheck = false;
+            updateChecking = true;
+            updater->check();
+        };
+    connect(updater, &Updater::upToDate, this, [this] {
+        updateChecking = false;
+        start->library()->setUpdateAvailable(false);
+        if (!std::exchange(quietUpdateCheck, false))
+            start->library()->showNotice(strings::get("update.title"),
+                                         strings::get("update.up_to_date"));
+    });
+    connect(updater, &Updater::failed, this, [this](const QString &message) {
+        updateChecking = false;
+        if (!std::exchange(quietUpdateCheck, false))
+            start->library()->showNotice(strings::get("update.title"), message);
+    });
+    connect(updater, &Updater::found, this, [this](const QString &description) {
+        updateChecking = false;
+        start->library()->setUpdateAvailable(true);
+        // A quiet check only marks the menu; the entry there offers the update.
+        if (std::exchange(quietUpdateCheck, false))
+            return;
+        start->library()->showChoice(
+                strings::get("update.title"), strings::get("update.found").arg(description),
+                strings::get("update.install"), [this] {
+                    // The supervisor installs the update after this exit and starts
+                    // Kobalt again. This notice stays on the panel meanwhile, so
+                    // leave time for it to be drawn.
+                    if (updater->start()) {
+                        start->library()->showNotice(strings::get("update.title"),
+                                                     strings::get("update.installing"));
+                        QTimer::singleShot(1500, this, [this] { close(); });
+                    } else
+                        start->library()->showNotice(strings::get("update.title"),
+                                                     strings::get("update.not_started"));
+                });
+    });
+    // The header switch is the stock airplane mode, as in the reader's System settings.
+    // Delete book: the file goes, on a worker; saved reading data stays. Only
+    // a file inside Kindle storage that the Library lists is deleted.
+    libraryView->deleteBook = [this, folderStorageRoot](const QString &key) {
+        const QFileInfo file(key);
+        const auto path = file.canonicalFilePath();
+        const auto root = QFileInfo(folderStorageRoot).canonicalFilePath();
+        if (!controller.idle() || !store.index().books.contains(key) || path.isEmpty()
+            || root.isEmpty() || !path.startsWith(root + QLatin1Char('/')) || !file.isFile()) {
+            start->library()->showNotice(strings::get("library.delete_book"),
+                                         strings::get("library.delete_failed"));
+            return;
+        }
+        QThreadPool::globalInstance()->start([this, guard = QPointer<Window>(this), key, path] {
+            mainthread::blocking("kindle-delete-book");
+            const bool removed = QFile::remove(path) || !QFileInfo::exists(path);
+            QMetaObject::invokeMethod(
+                    QCoreApplication::instance(),
+                    [this, guard, key, removed] {
+                        if (!guard)
+                            return;
+                        if (removed)
+                            store.removeBook(key);
+                        else
+                            start->library()->showNotice(strings::get("library.delete_book"),
+                                                         strings::get("library.delete_failed"));
+                    },
+                    Qt::QueuedConnection);
+        });
+    };
+    // The reader's dark mode setting, switched from the Library header. The
+    // save runs on a worker; the next book opens with the saved value.
+    libraryView->setDarkMode = [this, path = paths.preferences()](bool enabled) {
+        start->setDark(enabled);
+        QThreadPool::globalInstance()->start([path, enabled] {
+            storage::updatePreferences(path, QJsonObject{ { "dark_mode", !enabled } },
+                                       QJsonObject{ { "dark_mode", enabled } });
+        });
+    };
+    libraryView->setWifiEnabled = [device = device](bool enabled) {
+        device->setWirelessEnabled(enabled);
+    };
+    const auto showWifi = [this] {
+        // Settings can hide the switch; the reader's preferences are read when a book closes.
+        if (!features::enabled(controller.preferences(), features::WifiSwitch)) {
+            start->library()->hideWifi();
+            return;
+        }
+        const auto &wifi = device->state().wifi;
+        start->library()->setWifi(wifi.enabled, wifi.connected, wifi.strength);
+    };
+    connect(device.get(), &Device::wifiChanged, this, showWifi);
+    connect(&controller, &standalone::ReaderController::closed, this, showWifi);
+    showWifi();
+    // Look for a newer build by itself while the Library shows and Wi-Fi is
+    // already connected. It never turns Wi-Fi on, and a check that reached a
+    // repository is not repeated until Kobalt starts again.
+    const auto quietCheck = [this] {
+        const auto &wifi = device->state().wifi;
+        if (!updater->available() || !controller.idle() || !wifi.enabled || !wifi.connected
+            || updateChecking || quietUpdateChecks >= maxQuietUpdateChecks)
+            return;
+        ++quietUpdateChecks;
+        quietUpdateCheck = updateChecking = true;
+        updater->check();
+    };
+    connect(updater, &Updater::upToDate, this,
+            [this] { quietUpdateChecks = maxQuietUpdateChecks; });
+    connect(updater, &Updater::found, this, [this] { quietUpdateChecks = maxQuietUpdateChecks; });
+    connect(device.get(), &Device::wifiChanged, this, quietCheck);
+    connect(&controller, &standalone::ReaderController::closed, this, quietCheck);
+    QTimer::singleShot(0, this, quietCheck);
+    libraryView->openCatalog = [this, editCatalogAccount] {
+        // Without an account the catalog starts at its account screen.
+        if (!catalog->account().url.isValid()) {
+            editCatalogAccount();
+            return;
+        }
+        start->library()->showCatalog();
+        catalog->open();
+    };
+    libraryView->catalogEditAccount = editCatalogAccount;
+    libraryView->catalogAccountSaved = [this](const QString &address, const QString &username,
+                                              const QString &password) {
+        const auto url = opds::catalogUrl(address);
+        if (!url.isValid()) {
+            start->library()->showNotice(strings::get("catalog.account"),
+                                         strings::get("catalog.invalid_address"));
+            return;
+        }
+        catalog->setAccount(url, username, password);
+        start->library()->closeCatalogAccount();
+        start->library()->showCatalog();
+        catalog->open();
+    };
+    libraryView->catalogSelect = [this](int index) { catalog->select(index); };
+    libraryView->catalogMore = [this] { catalog->more(); };
+    libraryView->catalogBack = [this] {
+        if (catalog->back())
+            return;
+        catalog->close();
+        start->library()->closeCatalog();
+    };
+    libraryView->catalogChooseFolder = chooseCatalogFolder;
+    libraryView->chooseDownloadFolder = [this](const QString &path) {
+        catalogFolderPending = true;
+        folderBrowser->select(path);
+    };
+    connect(catalog, &opds::Browser::loading, this,
+            [this] { start->library()->setCatalogLoading(); });
+    connect(catalog, &opds::Browser::listed, this,
+            [this](const opds::Listing &listing, bool appended) {
+                start->library()->setCatalogListing(listing, appended);
+            });
+    connect(catalog, &opds::Browser::itemChanged, this, [this](int index, const QString &detail) {
+        start->library()->setCatalogItemDetail(index, detail);
+    });
+    connect(catalog, &opds::Browser::folderNeeded, this, chooseCatalogFolder);
+    connect(catalog, &opds::Browser::downloaded, this, [this](const QString &path) {
+        if (closing)
+            return;
+        // A download folder outside the Library becomes a Library folder, so the book appears.
+        const auto folder = QFileInfo(path).absolutePath();
+        bool known = false;
+        for (const auto &entry : store.index().folders)
+            known = known || folder == entry.key || folder.startsWith(entry.key + QLatin1Char('/'));
+        if (known)
+            store.scan();
+        else
+            store.addFolder({ folder, folder.section('/', -1) });
+    });
+    connect(start, &standalone::StartScreen::addFolderRequested, this,
+            [this, folderStorageRoot] { start->library()->showFolderPicker(folderStorageRoot); });
+    connect(start, &standalone::StartScreen::libraryOpenRequested, this,
+            [this, folderStorageRoot] { start->library()->showBookPicker(folderStorageRoot); });
+    connect(start, &standalone::StartScreen::removeFolderRequested, &store,
+            &library::Store::removeFolder);
     connect(start, &standalone::StartScreen::removeBookRequested, &store,
             &library::Store::removeBook);
     connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
@@ -237,8 +498,15 @@ void Window::simulateBattery(int percent, bool charging)
     device->simulateBattery(percent, charging);
 }
 #endif
+bool Window::updateRequested() const
+{
+    return updater && updater->requested();
+}
+
 QImage Window::librarySleepFrame() const
 {
+    if (wallpapers && !wallpapers->image().isNull())
+        return wallpapers->image();
     return standalone::librarySleepFrame(controller, store, size(), device->state().battery,
                                          QTime::currentTime().toString("HH:mm"), false);
 }
@@ -263,6 +531,14 @@ void Window::updateSleepView()
     platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
 }
 
+void Window::prepareWallpaper()
+{
+    const auto *screen = QGuiApplication::primaryScreen();
+    const auto pixels = screen ? screen->size() * screen->devicePixelRatio() : size();
+    wallpapers->prepare(pixels.isEmpty() ? QSize(1072, 1448) : pixels,
+                        !qApp->property("kobalt.colorDisplay").toBool());
+}
+
 void Window::sleepingChanged(bool sleeping)
 {
     if (windowHandle()) {
@@ -271,6 +547,7 @@ void Window::sleepingChanged(bool sleeping)
         QCoreApplication::sendEvent(windowHandle(), &cancel);
     }
     if (sleeping) {
+        start->library()->closeCatalogAccount();
         if (auto *reader = controller.window()) {
             reader->sleepReader();
             reader->sleepViewReady();
@@ -282,6 +559,8 @@ void Window::sleepingChanged(bool sleeping)
         if (windowHandle())
             ::kindle::wakeDisplay(*windowHandle());
         sleepView->hide();
+        // Random picks again after each wake, as the reader's Random wallpaper does.
+        prepareWallpaper();
         if (auto *reader = controller.window()) {
             reader->prepareWake();
             reader->wakeReader();
@@ -327,6 +606,22 @@ void Window::setPreview(bool enabled)
 {
     preview = enabled;
     sizeCanvas();
+}
+
+void Window::setBottomInset(int pixels)
+{
+    bottomBand = qMax(0, pixels);
+    if (bottomBand == 0)
+        return;
+    // The Library and the opening view end above the band; paper fills it.
+    // A reader opened later leaves the band out through its safe area.
+    start->setAutoFillBackground(true);
+    start->setContentsMargins(0, 0, 0, qCeil(bottomBand / devicePixelRatioF()));
+}
+
+QWidget *Window::startScreen() const
+{
+    return start;
 }
 
 QSize Window::readerPixels() const
@@ -440,6 +735,10 @@ bool Window::eventFilter(QObject *object, QEvent *event)
         exitFrameReady = true;
         QTimer::singleShot(0, this, &QWidget::close);
     }
+    if (object == windowHandle() && event->type() == QEvent::DynamicPropertyChange
+        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                == "kobalt.sleepPresented")
+        device->sleepFramePresented();
     if (object == qApp && event->type() == QEvent::DynamicPropertyChange
         && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
                 == "kobalt.displayFailure") {

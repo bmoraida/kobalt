@@ -54,19 +54,63 @@ static_assert(sizeof(RexUpdate) == 80 && offsetof(RexUpdate, histogramBlackWhite
 constexpr unsigned long sendRexUpdate = 0x4050462e;
 constexpr unsigned long waitComplete = 0xc008462f;
 
+// Freescale / NXP i.MX6 EPDC ABI for Kindle PW3 (mxc_epdc_fb).
+// Independently declared from include/linux/mxcfb.h in Amazon's PW3
+// firmware 5.13.5 source. Histogram fields precede temperature.
+// https://s3.amazonaws.com/kindledownloads/Kindle_src_5.13.5_3716750030.tar.gz
+// All fields are 32 bits on ARM.
+struct EpdcRect
+{
+    uint32_t top, left, width, height;
+};
+
+struct EpdcAltBufferData
+{
+    uint32_t phys_addr;
+    uint32_t width;
+    uint32_t height;
+    EpdcRect alt_update_region;
+};
+
+struct EpdcUpdate
+{
+    EpdcRect region;
+    uint32_t waveform_mode;
+    uint32_t update_mode;
+    uint32_t update_marker;
+    uint32_t hist_bw_waveform_mode;
+    uint32_t hist_gray_waveform_mode;
+    int32_t temp;
+    uint32_t flags;
+    EpdcAltBufferData alt;
+};
+
+static_assert(sizeof(EpdcUpdate) == 72 && offsetof(EpdcUpdate, hist_bw_waveform_mode) == 28
+              && offsetof(EpdcUpdate, hist_gray_waveform_mode) == 32
+              && offsetof(EpdcUpdate, temp) == 36 && offsetof(EpdcUpdate, flags) == 40
+              && offsetof(EpdcUpdate, alt) == 44);
+constexpr unsigned long epdcSendUpdate = 0x4048462e;
+
+enum class ColorOrder { Unsupported, Bgrx, Rgbx };
+ColorOrder colorOrder(unsigned redOffset, unsigned greenOffset, unsigned blueOffset);
+
 struct Layout
 {
     int width = 0, height = 0;
     size_t stride = 0, bytes = 0;
     bool inverted = false;
+    int bytesPerPixel = 1;
+    ColorOrder order = ColorOrder::Bgrx;
 };
 
 bool validLayout(const Layout &layout);
-QImage initialFrame(const QSize &size);
+QImage initialFrame(const QSize &size, bool color = false);
 bool copyPixels(unsigned char *destination, const Layout &layout, const QImage &pixels,
                 const QRect &area);
-Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction,
-                  bool swipeAvailable);
+Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, bool swipeAvailable,
+                  bool color = false);
+QRect alignEpdcDamage(const QRect &area, int screenWidth);
+EpdcUpdate makeEpdcUpdate(const QRect &area, bool full, uint32_t marker);
 RexUpdate makeRexUpdate(const QRect &area, bool full, uint32_t marker);
 bool supportsSwipe(const QByteArray &header, const QByteArray &loadedName);
 
@@ -76,6 +120,10 @@ RefreshResult submitUpdate(Update &update, const std::function<int(unsigned long
                            const std::function<qint64()> &clock);
 
 RefreshResult submitUpdate(RexUpdate &update, const std::function<int(unsigned long, void *)> &call,
+                           const std::function<qint64()> &clock);
+
+RefreshResult submitUpdate(EpdcUpdate &update,
+                           const std::function<int(unsigned long, void *)> &call,
                            const std::function<qint64()> &clock);
 
 // One worker owns present(). Destruction follows RefreshQueue::stop(), so the
@@ -89,6 +137,8 @@ public:
     Display &operator=(const Display &) = delete;
     bool open(const QByteArray &profile);
     RefreshResult present(const RefreshFrame &frame);
+
+    bool isColor() const { return layout_.bytesPerPixel == 4; }
 
     const Layout &layout() const { return layout_; }
 
@@ -106,6 +156,7 @@ private:
     unsigned char *mapping = nullptr;
     uint32_t marker = 0;
     bool rex_ = false;
+    bool epdc_ = false;
 #endif
     Layout layout_;
     unsigned rotation_ = 0;

@@ -482,6 +482,11 @@ void Reader::startDeviceObservers()
         services.holdWifiOff(this, [this] { return !closing && wifiPowerSaverApplies(); });
     if (services.observeWifi)
         services.observeWifi(this, [this](WifiStatus state) {
+            wifiRadioEnabled = state.enabled;
+            menuWifiSwitch->setAccessibleName(
+                    strings::get(state.enabled ? "library.wifi_turn_off" : "library.wifi_turn_on"));
+            if (airplaneModeOption)
+                airplaneModeOption->setChecked(!state.enabled);
             wifiConnected = state.connected;
             if (menuWifi->setStatus(state.enabled, state.connected, state.strength)
                 && topControls->isVisible() && !lifecycleHidden)
@@ -842,6 +847,16 @@ void Reader::buildToolbar()
     menuWifi = new kobalt::ui::WifiIndicator(topControls);
     menuWifi->setObjectName("menuWifi");
     toolbarComposition.wifi = menuWifi;
+    // Tapping the mark switches the radio where the host controls it.
+    menuWifiSwitch = new kobalt::ui::TapArea(topControls);
+    menuWifiSwitch->setObjectName("rrMenuWifiSwitch");
+    menuWifiSwitch->setEnabled(false);
+    menuWifiSwitch->hide();
+    connect(menuWifiSwitch, &QAbstractButton::clicked, this, [this] {
+        if (services.setWifiEnabled)
+            services.setWifiEnabled(!wifiRadioEnabled);
+    });
+    toolbarComposition.wifiSwitch = menuWifiSwitch;
     auto *top = new QHBoxLayout;
     toolbar->addLayout(top);
     top->setSpacing(metrics::panel::toolbarGap);
@@ -1723,6 +1738,7 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.automaticBookOpeningSupported =
             services.automaticBookOpening && services.setAutomaticBookOpening;
     settingsInputs.wifiPowerSaverSupported = bool(services.turnOffWifi);
+    settingsInputs.wifiControlSupported = services.observeWifi && services.setWifiEnabled;
     settingsInputs.colorDisplay = hasColorDisplay();
     settingsInputs.brand = services.brand;
     settingsInputs.readerStandbySupported = services.readerStandbySupported;
@@ -2074,6 +2090,12 @@ void Reader::connectSettingsPage(SettingsPage section)
         sleepScreenButton = settings->sleepScreenButton;
         sessionTimeoutButton = settings->sessionTimeoutButton;
         automaticOpeningOption.bind(settings->automaticOpeningOption);
+        airplaneModeOption = settings->airplaneModeOption;
+        if (airplaneModeOption) {
+            airplaneModeOption->setChecked(!wifiRadioEnabled);
+            connect(airplaneModeOption, &QCheckBox::clicked, this,
+                    [this](bool airplane) { services.setWifiEnabled(!airplane); });
+        }
         publisherPageOption.bind(settings->publisherPageOption);
         sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);
         hideTabLabelsOption.bind(settings->hideTabLabelsOption);

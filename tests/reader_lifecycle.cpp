@@ -2380,7 +2380,9 @@ private slots:
         QVERIFY(toolbar);
         const auto menu = [&] {
             if (!QTest::qWaitFor(
-                        [&] { return host.window()->readyForPresentation() && !notice->isVisible(); },
+                        [&] {
+                            return host.window()->readyForPresentation() && !notice->isVisible();
+                        },
                         30000))
                 return false;
             if (!toolbar->isVisible()
@@ -3548,7 +3550,7 @@ private slots:
                 page->annotationRequested();
             // Keep the decoded frame off screen until the chosen input stage.
             // An estimate update can also publish the frame already in the session.
-            host.session()->updated = [] {};
+            host.session()->updated = [] { };
             engineActivity().pause(false);
             QTRY_VERIFY(host.session()->image().cacheKey() != sessionImageKey);
             QCOMPARE(page->image.cacheKey(), imageKey);
@@ -5671,6 +5673,45 @@ private slots:
                         .toBool());
     }
 
+    // A wallpaper decoded before the page has its size must still cover the screen. At
+    // a smaller size the sleep screen enlarges it, and the picture turns blurry.
+    void sleepWallpaperDecodesAtScreenSize()
+    {
+        const auto paths = testPaths();
+        const auto screen = QGuiApplication::primaryScreen()->size();
+        QTemporaryDir wallpapers;
+        QVERIFY(wallpapers.isValid());
+        QImage wallpaper(screen * 2, QImage::Format_RGB32);
+        wallpaper.fill(QColor(40, 90, 150));
+        QVERIFY(wallpaper.save(wallpapers.filePath("large.png")));
+        QJsonObject preferences;
+        sleep::Custom custom;
+        custom.sleep = { sleep::Mode::Wallpaper, sleep::Design::Bookmark, "large.png" };
+        sleep::setCustom(preferences, custom);
+        sleep::setDesign(preferences, sleep::Design::Custom);
+        QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        host.configureServices = [&](ReaderHostServices &services) {
+            services.sleepWallpaperDirectories = { wallpapers.path() };
+            services.presentation = [](QWidget *) {
+                return std::make_unique<test::HostPresentation>(
+                        std::make_shared<test::SleepPresentationState>());
+            };
+        };
+        CloseHost cleanup{ host };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(textBook);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(host.window()->property("sleepWallpaperReady").toBool());
+        const auto decoded = host.window()->property("sleepWallpaperSize").toSize();
+        QVERIFY2(decoded.width() >= screen.width() && decoded.height() >= screen.height(),
+                 qPrintable(QString("Decoded %1x%2 for a %3x%4 screen")
+                                    .arg(decoded.width())
+                                    .arg(decoded.height())
+                                    .arg(screen.width())
+                                    .arg(screen.height())));
+    }
+
     void sleepRandomStatusUntilWake_data()
     {
         QTest::addColumn<bool>("privateBook");
@@ -7361,7 +7402,7 @@ private slots:
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("sleepGreetingSave")));
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("sleepGreeting"));
         QTRY_COMPARE(storage::readJson(paths.preferences()).value(sleep::greetingKey).toString(),
-                 QString("Sleep well"));
+                     QString("Sleep well"));
         QVERIFY(openEditor());
         editor = host.window()->findChild<QLineEdit *>("sleepGreetingInput");
         QVERIFY(editor);
@@ -7685,6 +7726,52 @@ private slots:
         QTRY_VERIFY(!wifi->isVisible());
     }
 
+    // Airplane mode follows the host radio state after each request.
+    void airplaneModeFollowsReportedRadio()
+    {
+        ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        std::function<void(WifiStatus)> wifiChanged;
+        QList<bool> requests;
+        host.configureServices = [&](ReaderHostServices &services) {
+            services.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
+                wifiChanged = changed;
+                changed({ true, true, 4 });
+            };
+            services.setWifiEnabled = [&](bool enabled) { requests.append(enabled); };
+        };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(fixture(), nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        Canvas canvas(host.window(), nativeSize);
+        canvas.resize(900, 900);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QTRY_VERIFY(host.window()->readyForPresentation());
+        QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+        auto *settingsButton = host.window()->findChild<QPushButton *>("readingMenuSettings");
+        QVERIFY(settingsButton);
+        QVERIFY(click(canvas, settingsButton));
+        auto *systemButton = host.window()->findChild<QPushButton *>("settingsSystem");
+        QVERIFY(systemButton);
+        QVERIFY(click(canvas, systemButton));
+        auto *option = host.window()->findChild<QCheckBox *>("settingsAirplaneMode");
+        QVERIFY(option && host.window()->findChild<QWidget *>("settingsSystemWirelessHeading"));
+        QVERIFY(!option->isChecked());
+        // The host has not answered yet, so the option keeps the user's choice.
+        option->click();
+        QCOMPARE(requests, QList<bool>{ false });
+        QVERIFY(option->isChecked());
+        wifiChanged({ false, false, -1 });
+        QVERIFY(option->isChecked());
+        option->click();
+        QCOMPARE(requests, (QList<bool>{ false, true }));
+        QVERIFY(!option->isChecked());
+        // A failed change reports the unchanged radio and restores the option.
+        wifiChanged({ false, false, -1 });
+        QVERIFY(option->isChecked());
+    }
+
     // Uses the real reading clock and Settings checklist to hide session text without stopping time collection.
     void readingTimeStatsVisibility_data()
     {
@@ -7820,7 +7907,8 @@ private slots:
         message = host.window()->findChild<QLabel *>("menuSession");
         QVERIFY(message);
         QTRY_VERIFY_WITH_TIMEOUT(!host.session()->paginationPending(), 30000);
-        QCOMPARE(message->text(), hidden ? QString() : strings::get("reader.session_minutes").arg(12));
+        QCOMPARE(message->text(),
+                 hidden ? QString() : strings::get("reader.session_minutes").arg(12));
         QCOMPARE(message->isVisible(), !hidden);
         QCOMPARE(host.book()->sessionReadingMilliseconds(), qint64(12 * 60000));
     }
@@ -12739,6 +12827,7 @@ private slots:
         {
             std::atomic_bool entered{ false }, released{ false };
         };
+
         const auto gate = std::make_shared<Gate>();
         QTemporaryDir directory;
         QVERIFY(directory.isValid());

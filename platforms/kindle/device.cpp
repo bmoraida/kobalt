@@ -302,6 +302,29 @@ int Device::setWarmth(int level)
     return state_.hasWarmth() ? setLight("currentAmberLevel", level, 24) : -1;
 }
 
+void Device::setWirelessEnabled(bool enabled)
+{
+    // The stock Airplane Mode switch writes this property. It controls every
+    // radio the model has, and wifid reconnects to a known network by itself.
+    QPointer<Device> guard(this);
+    properties.writeAsync({ QStringLiteral("com.lab126.cmd"), QStringLiteral("wirelessEnable") },
+                          enabled ? 1 : 0, [this, guard, enabled](PropertyReply reply) {
+                              if (!guard)
+                                  return;
+                              if (!reply.ok) {
+                                  qWarning().noquote()
+                                          << "Kindle wireless" << (enabled ? "enable" : "disable")
+                                          << "failed";
+                                  // Unchanged state: the reader restores its option from the last report.
+                                  emit wifiChanged();
+                                  return;
+                              }
+                              refresh();
+                              // wifid applies the change after lipc returns, so read it again once it settles.
+                              QTimer::singleShot(3000, this, &Device::refresh);
+                          });
+}
+
 void Device::stop()
 {
     stopped = true;
@@ -390,6 +413,11 @@ void Device::setSleeping(bool sleeping)
     QPointer<Device> guard(this);
     if (state_.sleeping != sleeping) {
         state_.sleeping = sleeping;
+        sleepFrameReported = false;
+        if (sleeping)
+            sleepClock.start();
+        else
+            sleepClock.invalidate();
         emit sleepingChanged(sleeping);
         if (!guard)
             return;
@@ -404,9 +432,24 @@ void Device::setSleepFrame(QImage frame)
     emit sleepFrameChanged();
 }
 
+void Device::sleepFramePresented()
+{
+    if (!state_.sleeping || sleepFrameReported)
+        return;
+    sleepFrameReported = true;
+    qInfo("Kindle power: sleep frame on the panel %lld ms after sleep",
+          sleepClock.isValid() ? static_cast<long long>(sleepClock.elapsed()) : -1LL);
+    if (bridgeReady)
+        bridge.write("p\n");
+}
+
 void Device::powerEvent(const QByteArray &event)
 {
     qInfo().noquote() << "Kindle power:" << event;
+    if (event == "readyToSuspend")
+        qInfo("Kindle power: suspend asked %lld ms after sleep, sleep frame on the panel: %s",
+              sleepClock.isValid() ? static_cast<long long>(sleepClock.elapsed()) : -1LL,
+              sleepFrameReported ? "yes" : "no");
     if (event == "ready") {
         bridgeReady = true;
         bridgeDeadline.stop();

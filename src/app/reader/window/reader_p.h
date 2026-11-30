@@ -117,11 +117,13 @@ public:
     ~Reader() override;
     Reader(std::unique_ptr<kobalt::ReadingBook> openedBook, kobalt::ReaderOrientation *orientation,
            kobalt::ReaderHostServices hostServices);
+
     bool statsUseWholeVolume() const
     {
         return !session->hasMainTextBoundary()
                 || preferences.value("stats_word_scope").toString() == "volume";
     }
+
     void updateGraph();
     void openStatsWordScope();
     void refresh();
@@ -397,6 +399,8 @@ private:
     // and building it takes a large part of the window build on a Kobo.
     // Until then general, kosyncPage and the Settings controls are null.
     // Builds Settings into `parent`; ensureSettings moves it into the window.
+    QCheckBox *airplaneModeOption = nullptr;
+    bool wifiRadioEnabled = true;
     void buildSettings(QWidget *parent);
     bool wifiConnected = false;
     UpdateChannel savedUpdateChannel() const;
@@ -445,6 +449,7 @@ private:
     void requestManualKosync();
     void updateKosyncToolbar();
     void synchronizeKosync(bool interactive = false);
+    bool kosyncRadioOff() const;
     QByteArray kosyncDocument() const;
     double kosyncPercentage() const;
     void prepareKosyncPresentation(std::function<void(bool)> finished);
@@ -596,6 +601,7 @@ private:
     kobalt::ui::BatteryIndicator *menuBattery;
     kobalt::ui::BluetoothIndicator *menuBluetooth;
     kobalt::ui::WifiIndicator *menuWifi;
+    QAbstractButton *menuWifiSwitch;
     kobalt::ReadingPage *page;
     ChapterHeader *header;
     AppearanceSheet *menu;
@@ -816,6 +822,7 @@ private:
     QString settingsTimeRemainingFormat, settingsPercentageFormat, settingsSecondaryNumbers;
 
     void syncLocationUnits();
+
     bool publisherPagesEnabled() const
     {
         return preferences.value("publisher_page_numbers").toBool();
@@ -832,10 +839,12 @@ private:
         return printed.isEmpty() ? session->displayBookPosition(secondaryNumberStyle())
                                  : strings::get("search_panel.page_number").arg(printed);
     }
+
     QString secondaryNumberStyle() const
     {
         return preferences.value(secondaryNumberKey).toString(secondaryNumberStyles().first());
     }
+
     QString settingsRenderingMode;
     int settingsDictionaryFontSize = 100;
     QString interfaceTheme() const;
@@ -1292,8 +1301,8 @@ private:
     void saveExit(quint64 request);
     void finishExitNative(quint64 request, const QString &location, const QString &error);
     void finishExitSaved(quint64 request);
-    void saveTransition(quint64 request, const QString &location, const QString &error,
-                        bool mapped, std::function<void()> finished, int failures = 0);
+    void saveTransition(quint64 request, const QString &location, const QString &error, bool mapped,
+                        std::function<void()> finished, int failures = 0);
     void finishStorageData(std::function<void(bool)> finished, bool nativeAllowed, int failures = 0,
                            bool retriedAnnotations = false);
     OpeningSaveState openingSaveState = OpeningSaveState::Inactive;

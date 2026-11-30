@@ -602,6 +602,8 @@ void Reader::openSettings()
     minimalAnnotationOption.set(minimalAnnotationMode());
     if (services.automaticBookOpening)
         automaticOpeningOption.set(services.automaticBookOpening());
+    if (airplaneModeOption)
+        airplaneModeOption->setChecked(!wifiRadioEnabled);
     screenRefreshMode = kobalt::screenRefresh(preferences.value("screen_refresh").toString());
     refreshStrength =
             pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString());

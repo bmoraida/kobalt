@@ -4,8 +4,11 @@ if(NOT IS_ABSOLUTE "${APP}" OR NOT IS_ABSOLUTE "${ROOT}" OR NOT IS_ABSOLUTE "${B
 endif()
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef suffix)
 set(profile "${BUILD}/test-tmp/smoke-${suffix}")
-file(MAKE_DIRECTORY "${profile}/tmp")
-set(book "${ROOT}/tests/fixtures/trevelyans-type-tester.kepub.epub")
+file(MAKE_DIRECTORY "${profile}/tmp" "${profile}/library")
+file(COPY "${ROOT}/tests/fixtures/trevelyans-type-tester.kepub.epub" DESTINATION "${profile}/library")
+# The smoke opens its isolated Type Tester copy through the single-book
+# picker. Seed migration data for that same identity before the app starts.
+set(book "${profile}/data/folder-picker-fixture/SINGLE.EPUB")
 string(SHA256 book_key "file://${book}")
 set(legacy "${profile}/data/config/${book_key}.json")
 file(MAKE_DIRECTORY "${profile}/data/config")
@@ -16,13 +19,17 @@ if(PREVIEW)
 endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env "QT_QPA_PLATFORM=minimal:enable_fonts:freetype" "TMPDIR=${profile}/tmp"
     KOBALT_KINDLE_MIGRATION_CHECK=1
-    "${APP}" ${preview} --smoke-test --profile "${profile}/data" --library "${ROOT}/tests/fixtures"
+    KOBALT_STRICT_MAIN_THREAD=1
+    "${APP}" ${preview} --smoke-test --profile "${profile}/data" --library "${profile}/library"
     --book "${ROOT}/tests/fixtures/trevelyans-type-tester.kepub.epub"
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 80)
 if(result STREQUAL "0" AND (NOT EXISTS "${profile}/data/config/kobalt.sqlite" OR EXISTS "${legacy}"))
     set(result "SQLite migration did not publish the database and archive the JSON source")
 endif()
-file(REMOVE_RECURSE "${profile}")
+if(result STREQUAL "0")
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DPATHS=${profile}" -P "${ROOT}/platforms/cleanup.cmake"
+        COMMAND_ERROR_IS_FATAL ANY)
+endif()
 if(result STREQUAL "0" AND "${output}${errors}" MATCHES "CRE WARNING: resizeImage")
     set(result "Initial book layout used invalid image constraints")
 endif()

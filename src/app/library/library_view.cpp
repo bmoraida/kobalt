@@ -26,6 +26,9 @@
 #include <utility>
 #include <QApplication>
 #include <QCache>
+#include <QDynamicPropertyChangeEvent>
+#include <QHBoxLayout>
+#include <QHideEvent>
 #include <QFile>
 #include <QImageReader>
 #include <QLabel>
@@ -50,6 +53,13 @@ inline constexpr Px modeWidth{ 104 };
 // it. The cover itself names the book. Covers aim for these widths.
 inline constexpr Px smallCover{ 200 }, mediumCover{ 260 }, largeCover{ 340 };
 inline constexpr Px gridGap{ 28 }, gridTop{ 28 }, gridBarGap{ 10 };
+// A cover's label is a small plate that sits half on the cover's bottom edge
+// and half below it, a little narrower than the cover. It holds the author
+// and the series in the smallest caption size.
+inline constexpr TextPx labelText{ 18 };
+inline constexpr Px labelInset{ 12 }, labelPadding{ 6 };
+// Metadata can hold a whole list of contributors as the author.
+inline constexpr int labelAuthorLength = 20;
 // List rows use the reader's three-line height.
 inline constexpr Px thumbWidth{ 120 }, thumbHeight{ 180 }, thumbPadding{ 20 }, progressWidth{ 150 },
         barWidth{ 88 }, barHeight{ 14 };
@@ -158,6 +168,7 @@ public:
 
     View view = View::Grid;
     CoverSize coverSize = CoverSize::Medium;
+    bool labels = false;
     QVector<Book> books;
     int page = 0;
     std::function<void(const QString &)> openRequested, holdRequested;
@@ -414,7 +425,7 @@ private:
             const int target = coverSize == CoverSize::Small ? int(metrics::smallCover)
                     : coverSize == CoverSize::Medium         ? int(metrics::mediumCover)
                                                              : int(metrics::largeCover);
-            int below = metrics::gridBarGap + metrics::barHeight;
+            int below = metrics::gridBarGap + metrics::barHeight + labelOverhang();
             if (home)
                 below += metrics::gridBarGap + percentHeight();
             // The nearest whole number of columns and rows for the target
@@ -468,13 +479,14 @@ private:
                                      book.displayTitle(), Qt::AlignLeft | Qt::AlignTop);
     }
 
-    void paintCover(QPainter &painter, const QRect &box, const Book &book, const QColor &ink,
-                    const QColor &paper, bool fit)
+    // Returns the rectangle the cover covers inside its box.
+    QRect paintCover(QPainter &painter, const QRect &box, const Book &book, const QColor &ink,
+                     const QColor &paper, bool fit)
     {
         const auto *image = cover(book);
         if (!image) {
             paintPlainCover(painter, box, book, ink, paper);
-            return;
+            return box;
         }
         QRect target = box;
         if (fit) {
@@ -487,6 +499,75 @@ private:
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         painter.drawImage(target, *image);
         painter.restore();
+        return target;
+    }
+
+    // The author, shortened, and the series with its number. Either can be missing.
+    static QStringList labelLines(const Book &book)
+    {
+        QStringList lines;
+        auto author = book.author.simplified();
+        if (author.size() > metrics::labelAuthorLength)
+            author = author.left(metrics::labelAuthorLength - 1).trimmed() + QChar(0x2026);
+        if (!author.isEmpty())
+            lines.append(author);
+        const auto series = seriesText(book);
+        if (!series.isEmpty())
+            lines.append(series);
+        return lines;
+    }
+
+    // A long series name gives way before its number does.
+    static QString fittedSeries(const Book &book, int width)
+    {
+        const auto font = ui::captionFont(metrics::labelText);
+        const auto full = seriesText(book).toUpper();
+        if (book.seriesIndex <= 0 || ui::interfaceTextWidth(full, font) <= width)
+            return full;
+        const auto number = QLocale().toString(book.seriesIndex);
+        const auto format = strings::get("library.series_number");
+        const int rest = ui::interfaceTextWidth(format.arg(QString(), number), font);
+        return format.arg(ui::elideInterfaceText(book.series.toUpper(), font, width - rest),
+                          number);
+    }
+
+    static int labelLineHeight()
+    {
+        return ui::interfaceLineHeight(ui::captionFont(metrics::labelText));
+    }
+
+    static int labelHeight(int lines)
+    {
+        return lines * labelLineHeight() + 2 * metrics::labelPadding;
+    }
+
+    // The room below a cover for the half of a two-line plate that hangs there.
+    int labelOverhang() const { return labels && !home ? labelHeight(2) / 2 : 0; }
+
+    void paintLabel(QPainter &painter, const QRect &cover, const Book &book, const QColor &ink,
+                    const QColor &paper)
+    {
+        const auto lines = labelLines(book);
+        if (lines.isEmpty())
+            return;
+        const int height = labelHeight(lines.size());
+        const QRect plate(cover.left() + metrics::labelInset, cover.bottom() + 1 - height / 2,
+                          cover.width() - 2 * metrics::labelInset, height);
+        if (plate.width() < 4 * metrics::labelInset)
+            return;
+        painter.fillRect(plate, paper);
+        ui::paintEdges(painter, plate, Qt::LeftEdge | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge,
+                       ink, qMax(1, ui::px(2)));
+        int top = plate.top() + metrics::labelPadding;
+        const int room = plate.width() - 2 * metrics::labelPadding;
+        for (const auto &line : lines) {
+            const bool series = !book.series.isEmpty() && &line == &lines.last();
+            drawCaption(painter,
+                        QRect(plate.left() + metrics::labelPadding, top, room, labelLineHeight()),
+                        series ? fittedSeries(book, room) : line, Qt::AlignHCenter, ink,
+                        metrics::labelText);
+            top += labelLineHeight();
+        }
     }
 
     void paintList(QPainter &painter, const QColor &ink)
@@ -563,7 +644,7 @@ private:
     {
         for (const auto &hit : placed) {
             const auto &book = hit.book;
-            paintCover(painter, hit.cover, book, ink, paper, true);
+            const auto drawn = paintCover(painter, hit.cover, book, ink, paper, true);
             // A pressed cover gets a heavy frame along its own edge, clear of the
             // progress bar and the neighbouring covers.
             if (isHighlighted(hit))
@@ -571,8 +652,11 @@ private:
                                Qt::LeftEdge | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge, ink,
                                ui::px(8));
             // A book in progress shows the list's outlined bar, without a number.
+            if (labelOverhang())
+                paintLabel(painter, drawn, book, ink, paper);
             if (book.status() == Status::Reading) {
-                const QRect bar(hit.cover.left(), hit.cover.bottom() + 1 + metrics::gridBarGap,
+                const QRect bar(hit.cover.left(),
+                                hit.cover.bottom() + 1 + labelOverhang() + metrics::gridBarGap,
                                 hit.cover.width(), metrics::barHeight);
                 ui::paintEdges(painter, bar,
                                Qt::LeftEdge | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge, ink,
@@ -641,17 +725,27 @@ public:
         covers->add("libraryCoverSmall", strings::get("library.cover_small"));
         covers->add("libraryCoverMedium", strings::get("library.cover_medium"));
         covers->add("libraryCoverLarge", strings::get("library.cover_large"));
-        groups = { sortHeading, sorts, showHeading, filters, coverHeading, covers };
+        labelHeading = new ui::ListHeader(this);
+        labelHeading->setShaded(true);
+        labelHeading->setCaptions(strings::get("library.label_heading"));
+        labels = new ui::RadioList(this);
+        labels->setObjectName("libraryLabelChoices");
+        labels->add("libraryLabelNone", strings::get("library.label_none"));
+        labels->add("libraryLabelAuthorSeries", strings::get("library.label_author_series"));
+        groups = { sortHeading,  sorts,  showHeading,  filters,
+                   coverHeading, covers, labelHeading, labels };
         arrange(false, true);
     }
 
-    // Cover size applies only to the cover grid.
+    // Cover size and labels apply only to the cover grid, and share a column.
     void arrange(bool sideBySide, bool grid)
     {
         coverHeading->setVisible(grid);
         covers->setVisible(grid);
+        labelHeading->setVisible(grid);
+        labels->setVisible(grid);
         for (int index = 0; index < groups.size(); ++index) {
-            const int column = sideBySide ? index / 2 : 0;
+            const int column = sideBySide ? qMin(index / 2, 2) : 0;
             for (auto *layout : columnRows)
                 layout->removeWidget(groups[index]);
             columnRows[column]->addWidget(groups[index]);
@@ -667,7 +761,7 @@ public:
         columns[2]->setVisible(sideBySide && grid);
     }
 
-    ui::RadioList *sorts, *filters, *covers;
+    ui::RadioList *sorts, *filters, *covers, *labels;
 
 protected:
     void paintEvent(QPaintEvent *event) override
@@ -681,8 +775,720 @@ protected:
 private:
     ui::Panel *columns[3];
     QVBoxLayout *columnRows[3];
-    ui::ListHeader *coverHeading;
+    ui::ListHeader *coverHeading, *labelHeading;
     QVector<QWidget *> groups;
+};
+
+// The header's Wi-Fi switch. The signal marks have their own painter, which the
+// cell's icon does not use, so the cell paints its frame and the mark on top.
+class WifiCell final : public ui::CellButton
+{
+public:
+    explicit WifiCell(QWidget *parent) : ui::CellButton(ui::ControlIcon::WifiDisconnected, parent)
+    {
+    }
+
+    void setMark(ui::ControlIcon value)
+    {
+        mark = value;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        ui::CellButton::paintEvent(event);
+        QPainter painter(this);
+        // The painter fits the mark to a status-bar height; a larger square
+        // brings it to the weight of the neighbouring Search icon.
+        const int side = chrome::cellIcon * 4 / 3;
+        // A pressed cell fills with ink, so its mark takes the paper colour.
+        ui::paintWifiStatusIcon(
+                painter, mark, QRectF((width() - side) / 2., (height() - side) / 2., side, side),
+                palette().color(isDown() ? QPalette::Window : QPalette::WindowText));
+    }
+
+private:
+    ui::ControlIcon mark = ui::ControlIcon::WifiDisconnected;
+};
+
+// The menu cell. A dot beside its icon says that the menu has news, such as a
+// newer build.
+class MoreCell final : public ui::CellButton
+{
+public:
+    explicit MoreCell(QWidget *parent) : ui::CellButton(ui::ControlIcon::More, parent) { }
+
+    void setDot(bool value)
+    {
+        if (std::exchange(dot, value) != value)
+            update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        ui::CellButton::paintEvent(event);
+        if (!dot)
+            return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        // A pressed cell fills with ink, so the dot takes the paper colour.
+        painter.setBrush(palette().color(isDown() ? QPalette::Window : QPalette::WindowText));
+        const qreal side = chrome::cellIcon / 3.;
+        painter.drawEllipse(QRectF(width() / 2. + chrome::cellIcon / 2.,
+                                   height() / 2. - chrome::cellIcon / 2. - side / 2., side, side));
+    }
+
+private:
+    bool dot = false;
+};
+
+// A host-backed folder browser. Its header, rows and primary action match
+// Library folders; enumerating storage belongs to the host's worker.
+class FolderPicker final : public ui::Panel
+{
+public:
+    explicit FolderPicker(QWidget *parent) : ui::Panel(parent)
+    {
+        setObjectName("libraryFolderPicker");
+        back = new ui::CellButton(ui::ControlIcon::Back, this, chrome::backIcon);
+        back->setObjectName("libraryFolderPickerBack");
+        back->setRule(Qt::RightEdge);
+        back->setAccessibleName(strings::get("common.cancel"));
+        title = new ui::InterfaceLabel(strings::get("library.add_folder"), this);
+        title->setTextFormat(Qt::PlainText);
+        ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+        location = new ui::ListRow(this);
+        location->setObjectName("libraryFolderPickerLocation");
+        location->setAttribute(Qt::WA_TransparentForMouseEvents);
+        location->setFocusPolicy(Qt::NoFocus);
+        location->setDetail(strings::get("library.folder_picker_description"));
+        up = new ui::ListRow(this);
+        up->setObjectName("libraryFolderPickerUp");
+        up->setTitle(strings::get("library.parent_folder"));
+        up->setLeadingIcon(ui::ControlIcon::Back);
+        connect(up, &QPushButton::clicked, this, [this] {
+            const auto parent = data.parent;
+            if (navigate)
+                navigate(parent);
+        });
+        status = new ui::InterfaceLabel({}, this);
+        status->setObjectName("libraryFolderPickerStatus");
+        status->setWordWrap(true);
+        status->setTextFormat(Qt::PlainText);
+        status->setAlignment(Qt::AlignCenter);
+        ui::readerStyle(status,
+                        ui::styles::font(chrome::descriptionText) + "background:transparent;");
+        use = actionButton(this, strings::get("library.use_folder"), "libraryFolderPickerUse",
+                           true);
+        pager = new ui::PagerBar(this, "libraryFolderPicker");
+        connect(pager->previous, &QPushButton::clicked, this, [this] {
+            page = pager->turnTarget(-1);
+            arrange();
+        });
+        connect(pager->next, &QPushButton::clicked, this, [this] {
+            page = pager->turnTarget(1);
+            arrange();
+        });
+        hide();
+    }
+
+    ui::CellButton *back;
+    ui::ListRow *up;
+    QPushButton *use;
+    FolderLocation data;
+    std::function<void(const QString &)> navigate, open;
+
+    void setBookMode(bool value)
+    {
+        bookMode = value;
+        setProperty("selectBook", value);
+        title->setText(strings::get(value ? "library.open_book" : "library.add_folder"));
+        location->setDetail(strings::get(value ? "library.book_picker_description"
+                                               : "library.folder_picker_description"));
+    }
+
+    // A host setting's folder uses the folder rows with the host's captions.
+    void setCaptions(const QString &heading, const QString &description)
+    {
+        title->setText(heading);
+        location->setDetail(description);
+    }
+
+    // The catalog's download folder uses the folder rows with its own captions.
+    void setDownloadMode(bool value)
+    {
+        setProperty("downloadFolder", value);
+        if (!value)
+            return;
+        title->setText(strings::get("catalog.choose_folder"));
+        location->setDetail(strings::get("catalog.folder_description"));
+    }
+
+    void loading(const QString &path)
+    {
+        busy = true;
+        data = { path, {}, {}, {} };
+        entries.clear();
+        page = 0;
+        refresh();
+    }
+
+    void present(const FolderLocation &value)
+    {
+        busy = false;
+        data = value;
+        entries = data.folders;
+        if (bookMode)
+            entries.append(data.books);
+        page = 0;
+        refresh();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *) override { arrange(); }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        ui::Panel::paintEvent(event);
+        QPainter painter(this);
+        painter.fillRect(0, chrome::actionHeight - chrome::heavyRule, width(), chrome::heavyRule,
+                         palette().color(QPalette::WindowText));
+    }
+
+private:
+    QLabel *title, *status;
+    ui::ListRow *location;
+    ui::PagerBar *pager;
+    QVector<ui::ListRow *> rows;
+    QStringList entries;
+    bool busy = false;
+    bool bookMode = false;
+    int page = 0;
+
+    void refresh()
+    {
+        setProperty("loading", busy);
+        location->setTitle(data.path);
+        up->setDetail(data.parent);
+        use->setEnabled(!busy && data.error.isEmpty());
+        status->setText(busy ? strings::get("library.loading_folders")
+                                : !data.error.isEmpty()
+                                ? data.error
+                                : strings::get(bookMode ? "library.no_epubs_or_folders"
+                                                        : "library.no_subfolders"));
+        arrange();
+    }
+
+    void arrange()
+    {
+        const int bar = chrome::actionHeight - chrome::heavyRule;
+        back->setGeometry(0, 0, chrome::cellWidth, bar);
+        title->setGeometry(chrome::cellWidth + chrome::inset, 0,
+                           qMax(1, width() - chrome::cellWidth - 2 * chrome::inset), bar);
+        const int rowHeight = ui::metrics::list::twoLines;
+        location->setGeometry(0, chrome::actionHeight, width(), rowHeight);
+        int top = chrome::actionHeight + rowHeight;
+        const bool parent = !data.parent.isEmpty();
+        up->setVisible(parent);
+        if (parent) {
+            up->setGeometry(0, top, width(), rowHeight);
+            top += rowHeight;
+        }
+        use->setVisible(!bookMode);
+        const int footer = bookMode ? 0 : use->sizeHint().height() + 2 * chrome::inset;
+        use->setGeometry(chrome::inset, qMax(top, height() - footer) + chrome::inset,
+                         qMax(1, width() - 2 * chrome::inset), use->sizeHint().height());
+        const int available = qMax(1, height() - footer - top);
+        const bool paged = entries.size() > qMax(1, available / rowHeight);
+        const int capacity =
+                qMax(1, (available - (paged ? int(chrome::actionHeight) : 0)) / rowHeight);
+        const int count = qMax(1, (int(entries.size()) + capacity - 1) / capacity);
+        page = qBound(0, page, count - 1);
+        pager->setPage(page, count);
+        pager->setVisible(paged);
+        pager->setGeometry(0, height() - footer - chrome::actionHeight, width(),
+                           chrome::actionHeight);
+        const bool listing = !busy && data.error.isEmpty();
+        const int shown = listing ? qMin(capacity, int(entries.size()) - page * capacity) : 0;
+        while (rows.size() < shown) {
+            const int position = rows.size();
+            auto *row = new ui::ListRow(this);
+            row->setObjectName(QString("libraryFolderPickerRow%1").arg(position));
+            row->setAccessory(ui::ListRow::Chevron{});
+            connect(row, &QPushButton::clicked, this, [this, row] {
+                const auto path = row->property("folderPath").toString();
+                if (row->property("isBook").toBool()) {
+                    if (open)
+                        open(path);
+                } else if (navigate)
+                    navigate(path);
+            });
+            rows.append(row);
+        }
+        for (int i = 0; i < rows.size(); ++i) {
+            rows[i]->setVisible(i < shown);
+            if (i >= shown)
+                continue;
+            const int index = page * capacity + i;
+            const auto path = entries[index];
+            const bool isBook = bookMode && index >= data.folders.size();
+            rows[i]->setProperty("isBook", isBook);
+            rows[i]->setAccessory(isBook ? ui::ListRow::Accessory(ui::ListRow::None{})
+                                         : ui::ListRow::Accessory(ui::ListRow::Chevron{}));
+            rows[i]->setTitle(path.section('/', -1));
+            rows[i]->setDetail(path);
+            rows[i]->setProperty("folderPath", path);
+            rows[i]->setGeometry(0, top + i * rowHeight, width(), rowHeight);
+        }
+        status->setVisible(!listing || entries.isEmpty());
+        status->setGeometry(chrome::inset, top, qMax(1, width() - 2 * chrome::inset),
+                            qMax(1, available - (paged ? int(chrome::actionHeight) : 0)));
+        pager->setBlankArea(
+                { 0, top + shown * rowHeight, width(),
+                  qMax(0,
+                       available - shown * rowHeight - (paged ? int(chrome::actionHeight) : 0)) });
+    }
+};
+
+// One feed of an OPDS catalog. Its header, rows and paging match the folder
+// picker; the host walks the catalog and downloads the books.
+class CatalogPage final : public ui::Panel
+{
+public:
+    explicit CatalogPage(QWidget *parent) : ui::Panel(parent)
+    {
+        setObjectName("libraryCatalog");
+        back = new ui::CellButton(ui::ControlIcon::Back, this, chrome::backIcon);
+        back->setObjectName("libraryCatalogBack");
+        back->setRule(Qt::RightEdge);
+        back->setAccessibleName(strings::get("library.back"));
+        title = new ui::InterfaceLabel(strings::get("catalog.title"), this);
+        title->setTextFormat(Qt::PlainText);
+        ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+        folder = new ui::ListRow(this);
+        folder->setObjectName("libraryCatalogFolder");
+        folder->setTitle(strings::get("catalog.folder"));
+        folder->setAccessory(ui::ListRow::Chevron{});
+        account = new ui::CellButton(ui::ControlIcon::Settings, this);
+        account->setObjectName("libraryCatalogAccountButton");
+        account->setRule(Qt::LeftEdge);
+        account->setAccessibleName(strings::get("catalog.account"));
+        status = new ui::InterfaceLabel({}, this);
+        status->setObjectName("libraryCatalogStatus");
+        status->setWordWrap(true);
+        status->setTextFormat(Qt::PlainText);
+        status->setAlignment(Qt::AlignCenter);
+        ui::readerStyle(status,
+                        ui::styles::font(chrome::descriptionText) + "background:transparent;");
+        pager = new ui::PagerBar(this, "libraryCatalog");
+        connect(pager->previous, &QPushButton::clicked, this, [this] {
+            page = pager->turnTarget(-1);
+            arrange();
+        });
+        connect(pager->next, &QPushButton::clicked, this, [this] {
+            page = pager->turnTarget(1);
+            arrange();
+        });
+        hide();
+    }
+
+    ui::CellButton *back, *account;
+    ui::ListRow *folder;
+    std::function<void(int)> select;
+    std::function<void()> more;
+
+    void loading()
+    {
+        busy = true;
+        refresh();
+    }
+
+    void present(const opds::Listing &value, bool keepPage)
+    {
+        busy = false;
+        data = value;
+        if (!keepPage)
+            page = 0;
+        refresh();
+    }
+
+    void setDetail(int index, const QString &text)
+    {
+        if (index < 0 || index >= data.items.size())
+            return;
+        data.items[index].detail = text;
+        arrange();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *) override { arrange(); }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        ui::Panel::paintEvent(event);
+        QPainter painter(this);
+        painter.fillRect(0, chrome::actionHeight - chrome::heavyRule, width(), chrome::heavyRule,
+                         palette().color(QPalette::WindowText));
+    }
+
+private:
+    QLabel *title, *status;
+    ui::PagerBar *pager;
+    QVector<ui::ListRow *> rows;
+    opds::Listing data;
+    bool busy = false;
+    int page = 0;
+
+    void refresh()
+    {
+        setProperty("loading", busy);
+        title->setText(data.title.isEmpty() ? strings::get("catalog.title") : data.title);
+        folder->setDetail(data.folder.isEmpty() ? strings::get("catalog.folder_not_selected")
+                                                : data.folder);
+        status->setText(busy                            ? strings::get("catalog.loading")
+                                : !data.error.isEmpty() ? data.error
+                                                        : strings::get("catalog.empty"));
+        arrange();
+    }
+
+    void arrange()
+    {
+        const int bar = chrome::actionHeight - chrome::heavyRule;
+        back->setGeometry(0, 0, chrome::cellWidth, bar);
+        account->setGeometry(width() - chrome::cellWidth, 0, chrome::cellWidth, bar);
+        title->setGeometry(chrome::cellWidth + chrome::inset, 0,
+                           qMax(1, width() - 2 * chrome::cellWidth - 2 * chrome::inset), bar);
+        const int rowHeight = ui::metrics::list::twoLines;
+        folder->setGeometry(0, chrome::actionHeight, width(), rowHeight);
+        const int top = chrome::actionHeight + rowHeight;
+        // A further page of the feed is one more row at the end of the list.
+        const int total = int(data.items.size()) + (data.more ? 1 : 0);
+        const int available = qMax(1, height() - top);
+        const bool paged = total > qMax(1, available / rowHeight);
+        const int capacity =
+                qMax(1, (available - (paged ? int(chrome::actionHeight) : 0)) / rowHeight);
+        const int count = qMax(1, (total + capacity - 1) / capacity);
+        page = qBound(0, page, count - 1);
+        pager->setPage(page, count);
+        pager->setVisible(paged);
+        pager->setGeometry(0, height() - chrome::actionHeight, width(), chrome::actionHeight);
+        const bool listing = !busy && data.error.isEmpty();
+        const int shown = listing ? qMin(capacity, total - page * capacity) : 0;
+        while (rows.size() < shown) {
+            auto *row = new ui::ListRow(this);
+            row->setObjectName(QString("libraryCatalogRow%1").arg(rows.size()));
+            connect(row, &QPushButton::clicked, this, [this, row] {
+                const int index = row->property("catalogIndex").toInt();
+                if (index >= data.items.size()) {
+                    if (more)
+                        more();
+                } else if (select)
+                    select(index);
+            });
+            rows.append(row);
+        }
+        for (int i = 0; i < rows.size(); ++i) {
+            rows[i]->setVisible(i < shown);
+            if (i >= shown)
+                continue;
+            const int index = page * capacity + i;
+            const bool further = index >= data.items.size();
+            rows[i]->setProperty("catalogIndex", index);
+            rows[i]->setTitle(further ? strings::get("catalog.load_more")
+                                      : data.items[index].title);
+            rows[i]->setDetail(further ? QString() : data.items[index].detail);
+            rows[i]->setAccessory(further || data.items[index].book
+                                          ? ui::ListRow::Accessory(ui::ListRow::None{})
+                                          : ui::ListRow::Accessory(ui::ListRow::Chevron{}));
+            rows[i]->setGeometry(0, top + i * rowHeight, width(), rowHeight);
+        }
+        status->setVisible(!listing || total == 0);
+        status->setGeometry(chrome::inset, top, qMax(1, width() - 2 * chrome::inset),
+                            qMax(1, available - (paged ? int(chrome::actionHeight) : 0)));
+        pager->setBlankArea(
+                { 0, top + shown * rowHeight, width(),
+                  qMax(0,
+                       available - shown * rowHeight - (paged ? int(chrome::actionHeight) : 0)) });
+    }
+};
+
+// The account of the OPDS catalog. Its fields are rows that open the same
+// one-field dialog as the KOSync account, with the on-screen keyboard.
+class CatalogAccountPage final : public ui::Panel
+{
+public:
+    CatalogAccountPage(QWidget *parent, KeyboardFactory keyboard)
+        : ui::Panel(parent), makeKeyboard(std::move(keyboard))
+    {
+        setObjectName("libraryCatalogAccount");
+        back = new ui::CellButton(ui::ControlIcon::Back, this, chrome::backIcon);
+        back->setObjectName("libraryCatalogAccountBack");
+        back->setRule(Qt::RightEdge);
+        back->setAccessibleName(strings::get("library.back"));
+        title = new ui::InterfaceLabel(strings::get("catalog.account"), this);
+        title->setTextFormat(Qt::PlainText);
+        ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+        body = new QWidget(this);
+        auto *rows = new QVBoxLayout(body);
+        rows->setContentsMargins(0, 0, 0, 0);
+        rows->setSpacing(0);
+        auto *description =
+                new ui::InterfaceLabel(strings::get("catalog.account_description"), body);
+        description->setObjectName("libraryCatalogAccountDescription");
+        description->setTextFormat(Qt::PlainText);
+        description->setWordWrap(true);
+        ui::readerStyle(
+                description,
+                QString("QLabel{background:palette(midlight);border-bottom:1px solid palette(light);padding:%1px %2px;")
+                                .arg(int(ui::metrics::spacing::row))
+                                .arg(int(chrome::inset))
+                        + ui::styles::font(chrome::descriptionText) + "}");
+        rows->addWidget(description);
+        fields[0] = ui::makeCaptionButton(body, rows, "libraryCatalogAddress",
+                                          strings::get("catalog.address"), [this] { edit(0); });
+        fields[1] = ui::makeCaptionButton(body, rows, "libraryCatalogUsername",
+                                          strings::get("kosync.username"), [this] { edit(1); });
+        fields[2] = ui::makeCaptionButton(body, rows, "libraryCatalogPassword",
+                                          strings::get("kosync.password"), [this] { edit(2); });
+        // The rows match the account fields of the KOSync settings page.
+        const auto rowStyle =
+                QString("QPushButton{font-size:%1px;border:0;border-radius:0;text-align:left;padding:0 %2px;"
+                        "background:palette(window);color:palette(window-text);min-height:%3px;max-height:%3px;} QPushButton:pressed{background:palette(midlight);}")
+                        .arg(int(chrome::labelText))
+                        .arg(int(chrome::inset))
+                        .arg(int(chrome::actionHeight));
+        for (auto *field : fields) {
+            ui::readerStyle(field, rowStyle);
+            field->setRule(Qt::BottomEdge);
+            field->setIconVisible(false);
+            field->setChevron(true);
+            field->setValueCaption(true);
+            field->setFixedHeight(chrome::actionHeight);
+        }
+        auto *actions = new QWidget(body);
+        auto *actionRows = new QVBoxLayout(actions);
+        actionRows->setContentsMargins(chrome::inset, ui::metrics::spacing::gutter, chrome::inset,
+                                       ui::metrics::spacing::gutter);
+        connectButton = actionButton(actions, strings::get("catalog.connect"),
+                                     "libraryCatalogConnect", true);
+        actionRows->addWidget(connectButton);
+        rows->addWidget(actions);
+        rows->addStretch(1);
+        updateCaptions();
+        hide();
+    }
+
+    ~CatalogAccountPage() override { dismissEditor(); }
+
+    ui::CellButton *back;
+    QPushButton *connectButton;
+    QString values[3];
+    QPointer<ui::ModalOverlay> editorDialog;
+
+    void setAccount(const QString &address, const QString &username, const QString &password)
+    {
+        values[0] = address;
+        values[1] = username;
+        values[2] = password;
+        updateCaptions();
+    }
+
+    void dismissEditor()
+    {
+        if (!editorDialog)
+            return;
+        if (window())
+            window()->removeEventFilter(this);
+        keyboard->hide();
+        keyboard->submitted = {};
+        editorDialog->hide();
+        keyboard.reset();
+        editorDialog->deleteLater();
+        editorDialog = nullptr;
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *) override { arrange(); }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        dismissEditor();
+        ui::Panel::hideEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        ui::Panel::paintEvent(event);
+        QPainter painter(this);
+        painter.fillRect(0, chrome::actionHeight - chrome::heavyRule, width(), chrome::heavyRule,
+                         palette().color(QPalette::WindowText));
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == editorDialog && event->type() == QEvent::Resize && keyboard) {
+            keyboard->place();
+            editorDialog->fitCard();
+            placeEditor();
+        }
+        if (event->type() == QEvent::DynamicPropertyChange
+            && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                    == "reader_keyboard_bounds")
+            placeEditor();
+        return ui::Panel::eventFilter(object, event);
+    }
+
+private:
+    KeyboardFactory makeKeyboard;
+    std::unique_ptr<KeyboardController> keyboard;
+    QLabel *title;
+    QWidget *body;
+    ui::CaptionButton *fields[3];
+    bool submitting = false;
+
+    void arrange()
+    {
+        const int bar = chrome::actionHeight - chrome::heavyRule;
+        back->setGeometry(0, 0, chrome::cellWidth, bar);
+        title->setGeometry(chrome::cellWidth + chrome::inset, 0,
+                           qMax(1, width() - chrome::cellWidth - 2 * chrome::inset), bar);
+        body->setGeometry(0, chrome::actionHeight, width(),
+                          qMax(1, height() - int(chrome::actionHeight)));
+    }
+
+    void updateCaptions()
+    {
+        const auto empty = strings::get("kosync.not_set");
+        fields[0]->setCaption(values[0].isEmpty() ? empty : values[0]);
+        fields[1]->setCaption(values[1].isEmpty() ? empty : values[1]);
+        fields[2]->setCaption(values[2].isEmpty() ? empty : QStringLiteral("••••••••"));
+    }
+
+    // The card sits in the space above the keyboard.
+    void placeEditor()
+    {
+        if (!editorDialog)
+            return;
+        const auto bounds = window()->property("reader_keyboard_bounds").toRect();
+        int bottom = editorDialog->height() / 2;
+        if (!bounds.isEmpty())
+            bottom = editorDialog->mapFrom(window(), bounds.topLeft()).y();
+        editorDialog->setCardArea(QRect(0, 0, editorDialog->width(), qMax(1, bottom)));
+    }
+
+    void edit(int field)
+    {
+        if (editorDialog || !makeKeyboard)
+            return;
+        submitting = false;
+        const auto titleText = strings::get(field == 0           ? "catalog.address"
+                                                    : field == 1 ? "kosync.username"
+                                                                 : "kosync.password");
+        auto *host = parentWidget();
+        auto *dialog =
+                new ui::ChoiceModal(host, { {}, titleText, {} },
+                                    { strings::get("common.cancel"), "libraryCatalogEditCancel" },
+                                    { strings::get("common.ok"), "libraryCatalogEditSave" });
+        editorDialog = dialog;
+        editorDialog->setObjectName("libraryCatalogEditor");
+        editorDialog->setDimmed(true);
+        editorDialog->setGeometry(host->rect());
+        auto *card = editorDialog->card();
+        auto *editor = new QLineEdit(card);
+        ui::prepareNativeEditor(editor);
+        editor->setObjectName("libraryCatalogInput");
+        editorDialog->setFocusProxy(editor);
+        editor->setMaxLength(field == 0 ? 2048 : 256);
+        editor->setText(values[field]);
+        // Use HTTPS as the default when the address has not been set.
+        if (field == 0 && values[0].isEmpty())
+            editor->setText(QStringLiteral("https://"));
+        editor->setAccessibleName(titleText);
+        editor->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase
+                                    | (field == 2 ? Qt::ImhSensitiveData : Qt::ImhNone));
+        if (field == 2)
+            editor->setEchoMode(QLineEdit::Password);
+        ui::readerStyle(
+                editor,
+                QString("QLineEdit{border:%1px solid palette(mid);border-radius:0;padding:0;background:palette(window);color:palette(window-text);")
+                                .arg(int(ui::metrics::control::border))
+                        + ui::styles::font(chrome::labelText) + "}");
+        editor->setTextMargins(ui::metrics::notice::cardMargins.left(), 0,
+                               ui::metrics::notice::cardMargins.right(), 0);
+        editor->setMinimumHeight(chrome::actionHeight);
+        auto *row = new QWidget(card);
+        row->setObjectName("libraryCatalogInputRow");
+        auto *layout = new QHBoxLayout(row);
+        layout->setContentsMargins(
+                ui::metrics::notice::cardMargins.left(), ui::metrics::notice::cardMargins.top(),
+                ui::metrics::notice::cardMargins.right(), ui::metrics::notice::cardGap);
+        layout->setSpacing(ui::metrics::notice::cardGap);
+        layout->addWidget(editor, 1);
+        if (field == 2) {
+            auto *reveal = ui::makeButton(row, layout, "libraryCatalogPasswordReveal",
+                                          strings::get("kosync.show_password"), [] { });
+            reveal->setCheckable(true);
+            ui::readerStyle(reveal,
+                            ui::styles::outlined() + "QPushButton{"
+                                    + ui::styles::font(chrome::labelText) + "}");
+            reveal->ensurePolished();
+            const int showWidth = reveal->sizeHint().width();
+            reveal->setText(strings::get("kosync.hide_password"));
+            reveal->setFixedWidth(qMax(showWidth, reveal->sizeHint().width()));
+            reveal->setText(strings::get("kosync.show_password"));
+            reveal->setAccessibleName(strings::get("kosync.show_password_accessible"));
+            connect(reveal, &QPushButton::toggled, editor, [editor, reveal](bool visible) {
+                editor->setEchoMode(visible ? QLineEdit::Normal : QLineEdit::Password);
+                reveal->setText(
+                        strings::get(visible ? "kosync.hide_password" : "kosync.show_password"));
+                reveal->setAccessibleName(
+                        strings::get(visible ? "kosync.hide_password_accessible"
+                                             : "kosync.show_password_accessible"));
+            });
+        }
+        card->rows()->insertWidget(1, row);
+        const QPointer<CatalogAccountPage> owner(this);
+        const QPointer<ui::ModalOverlay> editing(dialog);
+        const auto dismiss = [owner, editing] {
+            if (owner && editing && owner->editorDialog == editing)
+                owner->dismissEditor();
+        };
+        const auto submit = [this, owner, editing, dismiss, field, editor] {
+            if (!owner || !editing || editorDialog != editing || submitting)
+                return;
+            submitting = true;
+            auto text = editor->text();
+            // The prefilled scheme alone is not an address.
+            if (field == 0
+                && (text.trimmed() == QLatin1String("https://")
+                    || text.trimmed() == QLatin1String("http://")))
+                text.clear();
+            values[field] = field == 2 ? text : text.trimmed();
+            updateCaptions();
+            // Native submission runs inside the controller. Destroy it only
+            // after its callback and any duplicate Return signal have returned.
+            editing->hide();
+            QTimer::singleShot(0, owner.data(), dismiss);
+        };
+        connect(dialog->secondaryButton(), &QPushButton::clicked, this, dismiss);
+        connect(dialog->primaryButton(), &QPushButton::clicked, this, submit);
+        connect(editor, &QLineEdit::returnPressed, this, submit);
+        editorDialog->dismissed = dismiss;
+        keyboard = makeKeyboard(editorDialog, editor);
+        keyboard->setSubmitText(strings::get("common.ok"));
+        keyboard->submitted = submit;
+        editorDialog->installEventFilter(this);
+        window()->installEventFilter(this);
+        editorDialog->show();
+        editorDialog->raise();
+        editorDialog->fitCard();
+        editor->setFocus();
+        keyboard->show();
+        placeEditor();
+    }
 };
 
 // The folders the library scans, with the controls to add, remove and rescan.
@@ -871,10 +1677,28 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
         return button;
     };
     search = cell(ui::ControlIcon::Search, "librarySearch", strings::get("library.search"));
-    more = cell(ui::ControlIcon::More, "libraryMore", strings::get("library.more"));
+    more = new MoreCell(this);
+    more->setObjectName("libraryMore");
+    more->setAccessibleName(strings::get("library.more"));
+    more->setRule(Qt::LeftEdge);
     closeSearch = cell(ui::ControlIcon::Close, "libraryCloseSearch",
                        strings::get("library.close_search"));
     closeSearch->hide();
+    night = cell(ui::ControlIcon::Moon, "libraryNight", strings::get("library.dark_turn_on"));
+    night->hide();
+    connect(night, &QPushButton::clicked, this, [this] {
+        if (setDarkMode)
+            setDarkMode(!dark);
+    });
+    wifi = new WifiCell(this);
+    wifi->setObjectName("libraryWifi");
+    wifi->setAccessibleName(strings::get("library.wifi_turn_on"));
+    wifi->setRule(Qt::LeftEdge);
+    wifi->hide();
+    connect(wifi, &QPushButton::clicked, this, [this] {
+        if (setWifiEnabled)
+            setWifiEnabled(!wifiEnabled);
+    });
     query = new QLineEdit(this);
     kobalt::ui::prepareNativeEditor(query);
     query->setObjectName("librarySearchQuery");
@@ -952,7 +1776,14 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
                 applySettings(settings);
                 closeOverlay();
             };
+            sortSheet->labels->chosen = [this](int choice) {
+                auto settings = this->index.settings;
+                settings.coverLabels = choice == 1;
+                applySettings(settings);
+                closeOverlay();
+            };
         }
+        sortSheet->labels->setCurrent(this->index.settings.coverLabels ? 1 : 0);
         sortSheet->sorts->setCurrent(int(this->index.settings.sort));
         sortSheet->filters->setCurrent(this->index.settings.hideFinished ? 1 : 0);
         sortSheet->covers->setCurrent(int(this->index.settings.coverSize));
@@ -1004,6 +1835,7 @@ LibraryView::~LibraryView()
 
 void LibraryView::setKeyboardFactory(KeyboardFactory factory)
 {
+    editorKeyboard = factory;
     keyboard = factory ? factory(this, query) : nullptr;
     if (!keyboard)
         return;
@@ -1122,6 +1954,7 @@ void LibraryView::setScanning(bool value, int count)
 void LibraryView::setDark(bool value)
 {
     dark = value;
+    night->setAccessibleName(strings::get(dark ? "library.dark_turn_off" : "library.dark_turn_on"));
     const auto colors = ui::readerPalette(palette(), dark, ui::interfacePalette(this));
     setProperty("reader_dark", dark);
     ui::applyReaderPalette(this, colors);
@@ -1148,6 +1981,30 @@ void LibraryView::showNotice(const QString &title, const QString &message)
     notice->setFocus();
 }
 
+void LibraryView::showChoice(const QString &title, const QString &message, const QString &action,
+                             std::function<void()> accepted)
+{
+    closeOverlay();
+    auto *modal = new ui::ChoiceModal(this, { message, title, {} },
+                                      { strings::get("common.cancel"), "libraryChoiceCancel" },
+                                      { action, "libraryChoiceAccept" });
+    overlay = modal;
+    connect(modal->secondaryButton(), &QPushButton::clicked, this, &LibraryView::closeOverlay);
+    connect(modal->primaryButton(), &QPushButton::clicked, this, [this, accepted] {
+        closeOverlay();
+        if (accepted)
+            accepted();
+    });
+    modal->dismissed = [this] { closeOverlay(); };
+    setDark(dark);
+    modal->setGeometry(rect());
+    modal->setDimmed(true);
+    modal->fitCard();
+    modal->show();
+    modal->raise();
+    modal->setFocus();
+}
+
 void LibraryView::pageButton(int direction)
 {
     if (!isVisible() || !isEnabled() || overlay || (sortSheet && sortSheet->isVisible())
@@ -1158,7 +2015,10 @@ void LibraryView::pageButton(int direction)
         return;
     }
     ui::turnVisiblePageControl(
-            folderPage && folderPage->isVisible() ? static_cast<QWidget *>(folderPage) : this,
+            folderPicker && folderPicker->isVisible()         ? static_cast<QWidget *>(folderPicker)
+                    : catalogPage && catalogPage->isVisible() ? static_cast<QWidget *>(catalogPage)
+                    : folderPage && folderPage->isVisible()   ? static_cast<QWidget *>(folderPage)
+                                                              : this,
             direction);
 }
 
@@ -1168,8 +2028,26 @@ bool LibraryView::dismiss()
         closeOverlay();
         return true;
     }
+    if (catalogAccount && catalogAccount->isVisible()) {
+        if (catalogAccount->editorDialog)
+            catalogAccount->dismissEditor();
+        else
+            catalogAccount->hide();
+        return true;
+    }
+    if (catalogPage && catalogPage->isVisible()) {
+        if (catalogBack)
+            catalogBack();
+        else
+            closeCatalog();
+        return true;
+    }
     if (about && about->isVisible()) {
         about->dismiss();
+        return true;
+    }
+    if (folderPicker && folderPicker->isVisible()) {
+        closeFolderPicker();
         return true;
     }
     if (folderPage && folderPage->isVisible()) {
@@ -1214,6 +2092,36 @@ void LibraryView::applySettings(const Settings &settings)
     rebuild(false);
 }
 
+void LibraryView::setWifi(bool enabled, bool connected, int strength)
+{
+    const ui::ControlIcon levels[] = { ui::ControlIcon::WifiNone, ui::ControlIcon::WifiLow,
+                                       ui::ControlIcon::WifiMedium, ui::ControlIcon::WifiHigh };
+    // Off shows the struck-through mark; on shows the signal, as the reader's status does.
+    wifi->setMark(!enabled ? ui::ControlIcon::WifiDisconnected
+                          : !connected || strength < 0
+                          ? ui::ControlIcon::WifiNone
+                          : levels[qBound(0, (strength * 3 + 2) / 4, 3)]);
+    wifi->setAccessibleName(
+            strings::get(enabled ? "library.wifi_turn_off" : "library.wifi_turn_on"));
+    wifiEnabled = enabled;
+    if (!std::exchange(wifiShown, true))
+        arrange(!pager->isHidden());
+    QWidget::update();
+}
+
+void LibraryView::setUpdateAvailable(bool available)
+{
+    updateAvailable = available;
+    more->setDot(available);
+}
+
+void LibraryView::hideWifi()
+{
+    if (std::exchange(wifiShown, false))
+        arrange(!pager->isHidden());
+    QWidget::update();
+}
+
 void LibraryView::setSearching(bool value)
 {
     searching = value;
@@ -1248,6 +2156,7 @@ void LibraryView::rebuild(bool keepPage)
     // Home shows the largest covers; the cover grid uses the chosen size.
     pages->coverSize = home ? CoverSize::Large : settings.coverSize;
     pages->home = home;
+    pages->labels = settings.coverLabels;
     // Home shows books in progress, most recently opened first.
     pages->view = home ? View::Grid : settings.view;
     const auto ordered = library::arrange(
@@ -1316,6 +2225,14 @@ void LibraryView::arrange(bool showPager)
     x -= chrome::cellWidth;
     (searching ? static_cast<QWidget *>(closeSearch) : static_cast<QWidget *>(search))
             ->setGeometry(x, 0, chrome::cellWidth, bar);
+    // Left of Search: dark mode beside it, then Wi-Fi.
+    int switchX = x;
+    night->setVisible(setDarkMode && !searching);
+    if (setDarkMode && !searching)
+        night->setGeometry(switchX -= chrome::cellWidth, 0, chrome::cellWidth, bar);
+    wifi->setVisible(wifiShown && !searching);
+    if (wifiShown && !searching)
+        wifi->setGeometry(switchX - chrome::cellWidth, 0, chrome::cellWidth, bar);
     const int left = 0;
     query->setGeometry(left, 0, qMax(1, x - left), bar);
     query->setTextMargins(chrome::inset, 0, chrome::inset, 0);
@@ -1344,6 +2261,12 @@ void LibraryView::arrange(bool showPager)
     empty->setGeometry(0, chrome::actionHeight, width(), qMax(1, height() - chrome::actionHeight));
     if (folderPage)
         folderPage->setGeometry(rect());
+    if (folderPicker)
+        folderPicker->setGeometry(rect());
+    if (catalogPage)
+        catalogPage->setGeometry(rect());
+    if (catalogAccount)
+        catalogAccount->setGeometry(rect());
     if (about)
         about->setGeometry(rect());
     if (overlay)
@@ -1381,8 +2304,13 @@ void LibraryView::paintEvent(QPaintEvent *event)
         return;
     const int bar = chrome::actionHeight - chrome::heavyRule;
     const int left = chrome::inset;
-    // Search and More take the right of the header.
-    const int right = width() - 2 * chrome::cellWidth - chrome::inset;
+    // The title and count end before the leftmost header button: Search, or
+    // the dark mode and Wi-Fi switches that arrange() places left of it.
+    int buttons = search->x();
+    for (const QWidget *button : { static_cast<QWidget *>(night), static_cast<QWidget *>(wifi) })
+        if (button->isVisibleTo(this))
+            buttons = qMin(buttons, button->x());
+    const int right = buttons - chrome::inset;
     auto titleFont = ui::brandFont(chrome::titleText);
     painter.setFont(titleFont);
     painter.setPen(ink);
@@ -1449,6 +2377,19 @@ void LibraryView::showBookMenu(const QString &key)
                                     }));
     items.append(ui::actionItem(strings::get("library.remove_book"), "libraryBookMenuRemove",
                                 ui::ControlIcon::Trash, [this, key] { confirmRemove(key); }));
+    if (deleteBook)
+        items.append(ui::actionItem(strings::get("library.delete_book"), "libraryBookMenuDelete",
+                                    ui::ControlIcon::Trash, [this, key] {
+                                        if (!index.books.contains(key))
+                                            return;
+                                        showChoice(strings::get("library.delete_book_title"),
+                                                   strings::get("library.delete_book_description")
+                                                           .arg(index.books[key].title),
+                                                   strings::get("library.delete"), [this, key] {
+                                                       if (deleteBook)
+                                                           deleteBook(key);
+                                                   });
+                                    }));
     showMenu(new ui::ActionMenu(this, header, items), "libraryBookMenu");
 }
 
@@ -1537,10 +2478,24 @@ void LibraryView::showMoreSheet()
                                                 rescan();
                                         }));
         }
+        if (openCatalog)
+            items.append(ui::actionItem(
+                    strings::get("catalog.title"), "libraryMoreCatalog", ui::ControlIcon::Download,
+                    [this] { QTimer::singleShot(0, this, openCatalog); }, true));
         if (words)
             items.append(ui::actionItem(
                     strings::get("library.my_words"), "libraryMoreWords", ui::ControlIcon::Note,
                     [this] { showWords(); }, true));
+        if (chooseSleepWallpapers)
+            items.append(ui::actionItem(
+                    strings::get("library.sleep_wallpapers"), "libraryMoreSleepWallpapers",
+                    ui::ControlIcon::Mountains,
+                    [this] { QTimer::singleShot(0, this, chooseSleepWallpapers); }, true));
+        if (checkForUpdates)
+            items.append(ui::actionItem(
+                    strings::get(updateAvailable ? "update.available" : "update.check"),
+                    "libraryMoreUpdate", ui::ControlIcon::Sync,
+                    [this] { QTimer::singleShot(0, this, checkForUpdates); }));
         items.append(ui::actionItem(
                 strings::get("library.about"), "libraryMoreAbout", ui::ControlIcon::About,
                 [this] { showAbout(); }, true));
@@ -1760,5 +2715,164 @@ QString LibraryView::bookFor(const SavedWord &word) const
             && it.value().title.compare(word.title, Qt::CaseInsensitive) == 0 && matches(it.key()))
             return it.key();
     return {};
+}
+
+void LibraryView::showFolderPicker(const QString &path, bool books, bool download)
+{
+    closeOverlay();
+    if (!folderPicker) {
+        folderPicker = new FolderPicker(this);
+        connect(folderPicker->back, &QPushButton::clicked, this, &LibraryView::closeFolderPicker);
+        folderPicker->navigate = [this](const QString &next) {
+            if (browseFolder)
+                browseFolder(next);
+        };
+        folderPicker->open = [this](const QString &path) {
+            closeFolderPicker();
+            if (chooseBook)
+                chooseBook(path);
+        };
+        connect(folderPicker->use, &QPushButton::clicked, this, [this] {
+            const auto path = folderPicker->data.path;
+            const bool download = folderPicker->property("downloadFolder").toBool();
+            auto chosen = std::exchange(hostFolderChosen, nullptr);
+            closeFolderPicker();
+            if (chosen) {
+                chosen(path);
+            } else if (download) {
+                if (chooseDownloadFolder)
+                    chooseDownloadFolder(path);
+            } else if (chooseFolder)
+                chooseFolder(path);
+        });
+    }
+    hostFolderChosen = nullptr;
+    folderPicker->setBookMode(books);
+    folderPicker->setDownloadMode(download && !books);
+    folderPicker->setGeometry(rect());
+    folderPicker->loading(path);
+    setDark(dark);
+    folderPicker->show();
+    folderPicker->raise();
+    if (browseFolder)
+        browseFolder(path);
+}
+
+void LibraryView::showFolderPicker(const QString &path, const QString &title,
+                                   const QString &description,
+                                   std::function<void(const QString &path)> chosen)
+{
+    showFolderPicker(path);
+    folderPicker->setCaptions(title, description);
+    hostFolderChosen = std::move(chosen);
+}
+
+void LibraryView::setFolderPickerLoading(const QString &path)
+{
+    if (folderPicker && folderPicker->isVisible())
+        folderPicker->loading(path);
+}
+
+void LibraryView::setFolderPickerLocation(const FolderLocation &location)
+{
+    if (!folderPicker || !folderPicker->isVisible())
+        return;
+    folderPicker->present(location);
+    setDark(dark);
+}
+
+void LibraryView::closeFolderPicker()
+{
+    if (folderPicker)
+        folderPicker->hide();
+}
+
+void LibraryView::showCatalog()
+{
+    closeOverlay();
+    if (!catalogPage) {
+        catalogPage = new CatalogPage(this);
+        connect(catalogPage->back, &QPushButton::clicked, this, [this] {
+            if (catalogBack)
+                catalogBack();
+            else
+                closeCatalog();
+        });
+        connect(catalogPage->account, &QPushButton::clicked, this, [this] {
+            if (catalogEditAccount)
+                catalogEditAccount();
+        });
+        connect(catalogPage->folder, &QPushButton::clicked, this, [this] {
+            if (catalogChooseFolder)
+                catalogChooseFolder();
+        });
+        catalogPage->select = [this](int index) {
+            if (catalogSelect)
+                catalogSelect(index);
+        };
+        catalogPage->more = [this] {
+            if (catalogMore)
+                catalogMore();
+        };
+    }
+    catalogPage->setGeometry(rect());
+    catalogPage->present({}, false);
+    catalogPage->loading();
+    setDark(dark);
+    catalogPage->show();
+    catalogPage->raise();
+}
+
+void LibraryView::setCatalogLoading()
+{
+    if (catalogPage && catalogPage->isVisible())
+        catalogPage->loading();
+}
+
+void LibraryView::setCatalogListing(const opds::Listing &listing, bool keepPage)
+{
+    if (!catalogPage || !catalogPage->isVisible())
+        return;
+    catalogPage->present(listing, keepPage);
+    // Rows added for the listing take the theme too.
+    setDark(dark);
+}
+
+void LibraryView::setCatalogItemDetail(int index, const QString &detail)
+{
+    if (catalogPage && catalogPage->isVisible())
+        catalogPage->setDetail(index, detail);
+}
+
+void LibraryView::closeCatalog()
+{
+    if (catalogPage)
+        catalogPage->hide();
+}
+
+void LibraryView::showCatalogAccount(const QString &address, const QString &username,
+                                     const QString &password)
+{
+    closeOverlay();
+    if (!catalogAccount) {
+        catalogAccount = new CatalogAccountPage(this, editorKeyboard);
+        connect(catalogAccount->back, &QPushButton::clicked, catalogAccount, &QWidget::hide);
+        connect(catalogAccount->connectButton, &QPushButton::clicked, this, [this] {
+            if (catalogAccountSaved)
+                catalogAccountSaved(catalogAccount->values[0], catalogAccount->values[1],
+                                    catalogAccount->values[2]);
+        });
+    }
+    catalogAccount->setAccount(address, username, password);
+    catalogAccount->setGeometry(rect());
+    setDark(dark);
+    catalogAccount->show();
+    catalogAccount->raise();
+}
+
+void LibraryView::closeCatalogAccount()
+{
+    if (catalogAccount)
+        catalogAccount->hide();
 }
 } // namespace kobalt::library

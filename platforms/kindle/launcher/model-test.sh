@@ -12,6 +12,8 @@ check_profile() {
         fi
     done
 }
+check_profile epdc300 0G1 0G2 0G4 0G5 0G6 0G7 0KB 0KC 0KD 0KE 0KF 0KG 0LK 0LL
+check_profile color300 3H2 3H4 3H6 3H7 3H9 3JT 3J6 455 456 4EP 34X 3HB
 check_profile mtk300 1Q0 1PX 1VD 21A 2BJ 2DK 22D 25T 23A 2AQ 2AP 1XH 22C
 check_profile rex300 0PP 0T1 0T2 0T3 0T4 0T5 0T6 0T7 0TJ 0TK 0TL 0TM 0TN 102 103 16Q 16R 16S 16T 16U 16V
 check_profile rex167 10L 0WF 0WG 0WH 0WJ 0VB

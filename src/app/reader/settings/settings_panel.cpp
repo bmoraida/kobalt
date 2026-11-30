@@ -80,6 +80,7 @@ constexpr FeatureOption featureOptions[] = {
     { features::Stats, "features.stats", ui::ControlIcon::Graph },
     { features::Activity, "features.activity", ui::ControlIcon::Calendar },
     { features::MenuBookProgress, "features.menu_book_progress", ui::ControlIcon::Percent },
+    { features::WifiSwitch, "features.wifi_switch", ui::ControlIcon::WifiDisconnected },
     { features::Kosync, "features.kosync", ui::ControlIcon::Sync },
     { features::Annotations, "features.annotations", ui::ControlIcon::Annotate },
     { features::Bookmarks, "features.bookmarks", ui::ControlIcon::Bookmark },
@@ -1153,6 +1154,15 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
     disabledFeaturesButton = listAction(systemPage, systemRows, "settingsDisabledFeatures",
                                         strings::get("settings.hidden_features"),
                                         [this] { showDisabledFeatures(); });
+    if (inputs.wifiControlSupported) {
+        section(systemPage, systemRows, "settingsSystemWirelessHeading",
+                strings::get("settings.section_wireless"));
+        airplaneModeOption = settingsOption(systemPage, "settingsAirplaneMode",
+                                            strings::get("settings.airplane_mode"),
+                                            strings::get("settings.airplane_mode_description"));
+        airplaneModeOption->setLeadingIcon(ui::ControlIcon::WifiDisconnected);
+        systemRows->addWidget(airplaneModeOption);
+    }
     section(systemPage, systemRows, "settingsSystemSleepHeading",
             strings::get("settings.section_sleep"));
     hideBookOnSleepOption =
@@ -3355,7 +3365,8 @@ void SettingsPanel::updateFeatureOptions()
 {
     QStringList hidden;
     for (const auto &entry : featureOptions)
-        if (!features::enabled(featurePreferences, entry.feature))
+        if ((entry.feature != features::WifiSwitch || inputs.wifiControlSupported)
+            && !features::enabled(featurePreferences, entry.feature))
             hidden.append(strings::get(entry.label));
     const bool navigate = features::enabled(featurePreferences, features::Navigate);
     if (disabledFeaturesButton) {
@@ -3397,6 +3408,8 @@ void SettingsPanel::showDisabledFeatures()
     QVector<ui::DescribedOption *> options;
     ui::DescribedOption *stats = nullptr, *activity = nullptr;
     for (const auto &entry : featureOptions) {
+        if (entry.feature == features::WifiSwitch && !inputs.wifiControlSupported)
+            continue;
         const auto *key = features::keys[entry.feature];
         auto description = strings::get((QByteArray(entry.label) + "_description").constData());
         if (entry.feature == features::Kosync) {

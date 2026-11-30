@@ -2,6 +2,8 @@
 
 System starts with System integration, which contains Open books automatically in Kobalt.
 
+On Kindle, System also includes Wireless → Airplane mode. It switches the stock wireless-radio setting asynchronously and follows the device's reported state. A failed request restores the last reported choice.
+
 - Feature visibility follows it. Do not show book cover while opening is under Nitpicks and is off by default. Select it to use the Kobalt logo while opening and reopening books. This global choice also applies to the built-in reader handoff screen. Sleep screens keep their own settings.
 
 - On Kobo, Disable standby is the last option in System > Developer, after Debug mode.

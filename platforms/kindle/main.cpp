@@ -1,4 +1,8 @@
+#include "updater.h"
+#include "system_fonts.h"
 #include "window.h"
+#include "folder_picker_checks.h"
+#include "display_inset.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include "ui/style/fonts.h"
@@ -7,11 +11,16 @@
 #include "reading/reading_density.h"
 #include "reading/header_footer.h"
 #include "support/diagnostics.h"
+#include "support/main_thread.h"
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
 #  include "captures.h"
 #  include "input_checks.h"
 #  include "engine/engine_worker.h"
 #  include <QSemaphore>
+#  include <QThread>
+#  ifdef __linux__
+#    include <dlfcn.h>
+#  endif
 #endif
 #include <QApplication>
 #include <QCommandLineParser>
@@ -25,8 +34,16 @@
 #include <QTimer>
 #include <cerrno>
 #include <csignal>
+#include <memory>
 #include <fcntl.h>
 #include <unistd.h>
+
+// The QPA is a separate module. Keep one guard state in the host rather
+// than linking another copy of the guard into the platform plugin.
+extern "C" Q_DECL_EXPORT void kobalt_kindle_blocking(const char *operation)
+{
+    kobalt::mainthread::blocking(operation);
+}
 
 namespace {
 QByteArray pageImageHash(const QImage &image)
@@ -136,12 +153,46 @@ int main(int argc, char **argv)
     parser.addOption({ "smoke-test",
                        "Open --book, turn a page, save, reopen and exit. Requires --profile." });
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
+#  ifdef __linux__
+    parser.addOption(
+            { "check-platform-guard", "Check the QPA host guard without opening a profile." });
+#  endif
     parser.addOption({ "preview", "Show a scaled, interactive PW5 preview in a Mac window." });
     parser.addOption({ "screenshots",
                        "Capture PW5 screens headlessly. Requires --profile and --book.",
                        "directory" });
 #endif
     parser.process(app);
+#if defined(KOBALT_KINDLE_NATIVE_TESTING) && defined(__linux__)
+    if (parser.isSet("check-platform-guard")) {
+        using Guard = void (*)(const char *);
+        const auto guard = reinterpret_cast<Guard>(::dlsym(RTLD_DEFAULT, "kobalt_kindle_blocking"));
+        if (!guard) {
+            qCritical("Kindle QPA host guard is not exported");
+            return 1;
+        }
+        int violations = 0;
+        kobalt::mainthread::Interaction input([] { return true; });
+        kobalt::mainthread::setViolationHandler([&](const char *) { ++violations; });
+        auto worker = std::unique_ptr<QThread>(
+                QThread::create([guard] { guard("kindle-guard-worker"); }));
+        worker->start();
+        {
+            kobalt::mainthread::AllowBlocking checkpoint("host checkpoint");
+            kobalt::mainthread::blocking("kindle-guard-probe-stop");
+            worker->wait();
+        }
+        const bool workerPassed = violations == 0;
+        guard("kindle-guard-main");
+        kobalt::mainthread::setViolationHandler({});
+        if (!workerPassed || violations != 1) {
+            qCritical("Kindle QPA must share the host guard and admit worker calls only");
+            return 1;
+        }
+        qInfo("Kindle QPA host guard passed: worker admitted, interactive main thread detected");
+        return 0;
+    }
+#endif
     const bool smoke = parser.isSet("smoke-test");
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
     const bool captures = parser.isSet("screenshots"), preview = parser.isSet("preview");
@@ -204,13 +255,25 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    kindle::Window window(paths, engineFontInputs(assets, {}, profile + "/fonts"),
-                          placeholderFontFamily(assets, copies), parser.value("library"));
+    const auto folderCheckRoot = profile + QStringLiteral("/folder-picker-fixture");
+    if (smoke
+        && !kindle::prepareFolderPickerChecks(folderCheckRoot,
+                                              QFileInfo(parser.value("book")).absoluteFilePath())) {
+        qCritical("Cannot prepare folder picker smoke fixture");
+        return 2;
+    }
+    auto fonts = engineFontInputs(assets, {}, profile + "/fonts");
+    fonts.sources.systemFiles = kindle::systemFontFiles();
+    kindle::Window window(paths, std::move(fonts), placeholderFontFamily(assets, copies),
+                          parser.value("library"),
+                          smoke ? folderCheckRoot : QStringLiteral("/mnt/us"));
     TerminationHandler termination;
     if (!termination.install(window)) {
         qCritical() << "Cannot install graceful termination handler";
         return 2;
     }
+    if (qEnvironmentVariable("KOBALT_KINDLE_DISPLAY_PROFILE") == QStringLiteral("color300"))
+        window.setBottomInset(kindle::colorsoftBottomInset);
     window.resize(1236, 1648);
     if (preview) {
         window.setPreview(true);
@@ -232,7 +295,8 @@ int main(int argc, char **argv)
     if (QGuiApplication::platformName() == QStringLiteral("kindle"))
         window.startDeviceLifecycle();
 #endif
-    const auto book = QFileInfo(parser.value("book")).absoluteFilePath();
+    const auto book = smoke ? folderCheckRoot + QStringLiteral("/SINGLE.EPUB")
+                            : QFileInfo(parser.value("book")).absoluteFilePath();
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
     if (captures)
         kindle::captureScreens(window, book,
@@ -403,9 +467,26 @@ int main(int argc, char **argv)
         QTimer::singleShot(60000, &window, [fail] { fail(QStringLiteral("60 second timeout")); });
     }
     if (parser.isSet("book") && !captures)
-        QTimer::singleShot(0, &window, [&window, book] { window.openBook(book); });
+        QTimer::singleShot(0, &window, [&window, book, smoke, folderCheckRoot] {
+            if (smoke
+                && !kindle::checkFolderPicker(
+                        window, folderCheckRoot,
+                        qEnvironmentVariable("KOBALT_KINDLE_CHECK_CAPTURE_DIR"))) {
+                QCoreApplication::exit(1);
+                return;
+            }
+            if (smoke) {
+                if (!kindle::openBookFromPicker(
+                            window, folderCheckRoot,
+                            qEnvironmentVariable("KOBALT_KINDLE_CHECK_CAPTURE_DIR")))
+                    QCoreApplication::exit(1);
+            } else
+                window.openBook(book);
+        });
     const int result = app.exec();
     if (result)
         return result;
-    return window.deviceFailed() ? 1 : 0;
+    if (window.deviceFailed())
+        return 1;
+    return window.updateRequested() ? kindle::Updater::restartStatus : 0;
 }

@@ -1,9 +1,12 @@
 #pragma once
 #include "ui/controls/panels.h"
 #include "library/library_index.h"
+#include "opds/browser.h"
 #include "platform/api/keyboard_controller.h"
 #include "platform/api/reader_update.h"
 #include <functional>
+#include <utility>
+
 #include <optional>
 
 class QLineEdit;
@@ -30,6 +33,30 @@ class AboutScreen;
 class BookPages;
 class FolderPage;
 class SortSheet;
+class FolderPicker;
+class CatalogPage;
+class CatalogAccountPage;
+class WifiCell;
+class MoreCell;
+
+// The host enumerates folders; the view never accesses the filesystem.
+struct FolderLocation
+{
+    QString path, parent;
+    QStringList folders;
+    QString error;
+    QStringList books;
+
+    FolderLocation(QString path = {}, QString parent = {}, QStringList folders = {},
+                   QString error = {}, QStringList books = {})
+        : path(std::move(path)),
+          parent(std::move(parent)),
+          folders(std::move(folders)),
+          error(std::move(error)),
+          books(std::move(books))
+    {
+    }
+};
 
 // The Android and desktop library. It draws in device pixels on the reader's
 // canvas, with the reader's header, rows, pager and dialogs. The host owns the
@@ -47,12 +74,69 @@ public:
     void setDark(bool dark);
     void setKeyboardFactory(KeyboardFactory factory);
     void showNotice(const QString &title, const QString &message);
+    // A question with Cancel and one action, for example before an update.
+    void showChoice(const QString &title, const QString &message, const QString &action,
+                    std::function<void()> accepted);
+    // A set checkForUpdates adds Check for updates to the menu.
+    std::function<void()> checkForUpdates;
+    // A set chooseSleepWallpapers adds Sleep wallpapers to the menu, for hosts
+    // that let the reader pick the folder of their sleep pictures.
+    std::function<void()> chooseSleepWallpapers;
+    // Marks the menu and renames its update entry when a newer build is known.
+    void setUpdateAvailable(bool available);
     // The system back action: closes the topmost layer. False when only the
     // library itself is left.
     bool dismiss();
     void pageButton(int direction);
+    // With download set, the picker chooses the catalog download folder and
+    // reports it through chooseDownloadFolder.
+    // The Wi-Fi switch in the header, for hosts that control the radio. The
+    // host reports the radio state; a tap asks for the opposite state.
+    void setWifi(bool enabled, bool connected, int strength);
+    void hideWifi();
+    std::function<void(bool enabled)> setWifiEnabled;
+    // A set setDarkMode adds the dark mode switch left of Search. The host
+    // saves the choice and answers through setDark.
+    std::function<void(bool enabled)> setDarkMode;
+    void showFolderPicker(const QString &path, bool books = false, bool download = false);
+
+    void showBookPicker(const QString &path) { showFolderPicker(path, true); }
+
+    // A folder picker for a host setting, with its own title and description.
+    // Use folder reports the folder to chosen instead of chooseFolder.
+    void showFolderPicker(const QString &path, const QString &title, const QString &description,
+                          std::function<void(const QString &path)> chosen);
+
+    void setFolderPickerLocation(const FolderLocation &location);
+    void setFolderPickerLoading(const QString &path);
+    void closeFolderPicker();
+    std::function<void(const QString &path)> browseFolder, chooseFolder, chooseBook;
+    // The catalog of an OPDS server. The host owns the catalog browser and the
+    // downloads; a set openCatalog adds Catalog to the menu. The view reports
+    // the chosen row, the way back and the request for a further page.
+    void showCatalog();
+    void setCatalogLoading();
+    void setCatalogListing(const opds::Listing &listing, bool keepPage = false);
+    void setCatalogItemDetail(int index, const QString &detail);
+    void closeCatalog();
+    // The account screen: address, username and password, each edited with
+    // the on-screen keyboard. Saving reports the three values as entered.
+    void showCatalogAccount(const QString &address, const QString &username,
+                            const QString &password);
+    void closeCatalogAccount();
+    std::function<void()> catalogEditAccount;
+    std::function<void(const QString &address, const QString &username, const QString &password)>
+            catalogAccountSaved;
+    // Makes the keyboard of the account fields. setKeyboardFactory sets it too.
+    KeyboardFactory editorKeyboard;
+    std::function<void()> openCatalog, catalogBack, catalogMore, catalogChooseFolder;
+    std::function<void(int index)> catalogSelect;
+    std::function<void(const QString &path)> chooseDownloadFolder;
 
     std::function<void(const QString &key)> openBook, removeFolder, removeBook;
+    // A set deleteBook adds Delete book to a book's menu. After the user
+    // confirms, the host deletes the book file itself.
+    std::function<void(const QString &key)> deleteBook;
     // Opens a book at a saved word's position.
     std::function<void(const QString &key, const QString &position)> openPassage;
     // Adds My Words to the menu. Words live in the profile database there.
@@ -87,7 +171,11 @@ private:
     const Index &index;
     const QString fixedBookFolder;
     std::function<QString(const QString &)> coverPath;
-    ui::CellButton *search, *more, *closeSearch;
+    ui::CellButton *search, *closeSearch, *night;
+    MoreCell *more;
+    bool updateAvailable = false;
+    WifiCell *wifi;
+    bool wifiShown = false, wifiEnabled = false;
     QVector<ui::CellButton *> modes;
     QLineEdit *query;
     std::unique_ptr<KeyboardController> keyboard;
@@ -99,6 +187,11 @@ private:
     SortSheet *sortSheet = nullptr;
     ui::ActionMenu *moreSheet = nullptr;
     FolderPage *folderPage = nullptr;
+    FolderPicker *folderPicker = nullptr;
+    // Set while the picker chooses a folder for a host setting.
+    std::function<void(const QString &)> hostFolderChosen;
+    CatalogPage *catalogPage = nullptr;
+    CatalogAccountPage *catalogAccount = nullptr;
     AboutScreen *about = nullptr;
     std::unique_ptr<SavedWords> savedWords;
     QString savedWordsDirectory;

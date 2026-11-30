@@ -13,6 +13,8 @@ The library is the starting screen on Android and in the desktop app.
 
 - On the Mac, File → Add Library Folder also adds a folder. The Folders screen pages long folder lists and the controls below them. Its arrows and hardware page buttons wrap between pages.
 
+- On Kindle, Add folder opens a local folder picker within `/mnt/us`. Open book uses the same picker with EPUB files included. Directory reads run on a worker; navigating away does not wait for a listing. Symlinks and paths outside user storage are rejected. The default library folder remains `/mnt/us/documents`.
+
 - The header shows Library and the number of books, with Search and More cells.
   - The Library is the root screen and has no Back cell. Below it, the sort caption opens the sort and filter choices, and three cells switch between the views: Home, List and Cover grid.
   - The view is one setting for the whole library, and Cover grid is the default. The sort applies to List and Cover grid; on Home the caption reads Now reading and opens nothing. Views show pages, not a scrolling list.

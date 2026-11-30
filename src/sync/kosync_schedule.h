@@ -6,7 +6,8 @@ namespace kobalt::kosync {
 // 0 follows page turns with the 30-second check and
 // `neverWhileReading` turns periodic syncs off. The default is 15 minutes.
 // Periodic syncs turn on Wi-Fi only with wakeWifi. Opening, sleep and wake,
-// and closing each have their own switch.
+// and closing each have their own switch. With quietOpen the opening sync
+// runs behind the reader without its Syncing notice.
 inline constexpr int neverWhileReading = -1;
 
 struct Schedule
@@ -14,13 +15,14 @@ struct Schedule
     int minutes = 15;
     bool wakeWifi = false;
     bool onOpen = true, onSleepWake = true, onClose = true;
+    bool quietOpen = false;
     bool autoApplyForward = false;
 
     bool operator==(const Schedule &other) const
     {
         return minutes == other.minutes && wakeWifi == other.wakeWifi && onOpen == other.onOpen
                 && onSleepWake == other.onSleepWake && onClose == other.onClose
-                && autoApplyForward == other.autoApplyForward;
+                && autoApplyForward == other.autoApplyForward && quietOpen == other.quietOpen;
     }
 
     bool operator!=(const Schedule &other) const { return !(*this == other); }

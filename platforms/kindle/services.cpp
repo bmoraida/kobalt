@@ -1,3 +1,4 @@
+#include "system_fonts.h"
 #include "services.h"
 #include "device.h"
 #include "ui/style/fonts.h"
@@ -68,12 +69,16 @@ private:
 };
 } // namespace
 
-ReaderHostServices readerServices(std::shared_ptr<Device> device)
+ReaderHostServices readerServices(std::shared_ptr<Device> device, QStringList wallpaperDirectories)
 {
     ReaderHostServices result;
+    if (!wallpaperDirectories.isEmpty())
+        result.sleepWallpaperHelp =
+                strings::get("sleep.kindle_wallpaper_help").arg(wallpaperDirectories.first());
+    result.sleepWallpaperDirectories = std::move(wallpaperDirectories);
     result.deviceName = QStringLiteral("Kindle");
     result.showStockSleepScreen = false;
-    result.colorDisplay = [] { return false; };
+    result.colorDisplay = [] { return qApp && qApp->property("kobalt.colorDisplay").toBool(); };
     result.browserAvailable = [] { return false; };
     result.openBrowser = [](const QUrl &url, QWidget *) {
         Q_UNUSED(url);
@@ -89,6 +94,7 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
         QObject::connect(device.get(), &Device::wifiChanged, context,
                          [device, changed] { changed(device->state().wifi); });
     };
+    result.setWifiEnabled = [device](bool enabled) { device->setWirelessEnabled(enabled); };
     result.observeBluetooth = [device](QObject *context, std::function<void(bool)> changed) {
         changed(device->state().bluetoothConnected);
         QObject::connect(device.get(), &Device::bluetoothChanged, context,
@@ -108,7 +114,7 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
             return 0;
         }
     };
-    result.fontFamilies = [] { return QStringList{}; };
+    result.fontFamilies = [] { return systemFontFamilies(); };
     result.uiFont = [] { return ui::interfaceFont(); };
     result.suspended = [device] { return device->state().sleeping; };
     result.lightAvailable = [device] { return device->state().hasLight(); };

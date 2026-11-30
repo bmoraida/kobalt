@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 
 namespace {
@@ -194,5 +195,65 @@ int main(int argc, char **argv)
             },
             [] { return 0; });
     check(result.ok && calls == 2, "Positive Rex completion was rejected");
+    Layout rgbLayout{ 3, 2, 16, 32, false, 4 };
+    auto rgb = initialFrame(QSize(3, 2), true);
+    check(rgb.format() == QImage::Format_RGB32 && rgb.pixel(0, 0) == 0xffffffff,
+          "Color frame initialization failed");
+    rgb.setPixel(1, 1, qRgb(10, 20, 30));
+    QByteArray rgbMemory(40, char(0x77));
+    check(copyPixels(reinterpret_cast<uchar *>(rgbMemory.data()), rgbLayout, rgb,
+                     QRect(1, 1, 1, 1)),
+          "Color copy failed");
+    uint32_t copied = 0;
+    std::memcpy(&copied, rgbMemory.constData() + 20, sizeof(copied));
+    check(copied == qRgb(10, 20, 30) && uchar(rgbMemory[19]) == 0x77 && uchar(rgbMemory[24]) == 0x77
+                  && uchar(rgbMemory[39]) == 0x77,
+          "Color copy corrupted padding or guards");
+    rgbLayout.inverted = true;
+    check(copyPixels(reinterpret_cast<uchar *>(rgbMemory.data()), rgbLayout, rgb,
+                     QRect(1, 1, 1, 1)),
+          "Color inversion failed");
+    std::memcpy(&copied, rgbMemory.constData() + 20, sizeof(copied));
+    check(copied == (qRgb(10, 20, 30) ^ 0x00ffffff),
+          "Color inversion changed alpha or missed channels");
+    // The Colorsoft reports rgba 8/0,8/8,8/16,8/24. Write RGBX bytes while
+    // keeping the framebuffer padding and undamaged pixels intact.
+    rgbLayout.order = colorOrder(0, 8, 16);
+    check(rgbLayout.order == ColorOrder::Rgbx && colorOrder(16, 8, 0) == ColorOrder::Bgrx
+                  && colorOrder(8, 0, 16) == ColorOrder::Unsupported,
+          "Incorrect framebuffer color order selection");
+    rgbLayout.inverted = false;
+    check(copyPixels(reinterpret_cast<uchar *>(rgbMemory.data()), rgbLayout, rgb, QRect(1, 1, 1, 1))
+                  && rgbMemory.mid(20, 4) == QByteArray::fromHex("0a141eff")
+                  && uchar(rgbMemory[19]) == 0x77 && uchar(rgbMemory[24]) == 0x77,
+          "Incorrect Colorsoft RGBX bytes or damaged padding");
+    rgbLayout.inverted = true;
+    check(copyPixels(reinterpret_cast<uchar *>(rgbMemory.data()), rgbLayout, rgb, QRect(1, 1, 1, 1))
+                  && rgbMemory.mid(20, 4) == QByteArray::fromHex("f5ebe1ff"),
+          "Incorrect inverted RGBX bytes");
+    rgbLayout.stride = 11;
+    check(!validLayout(rgbLayout), "Color layout accepted a short stride");
+    check(makeUpdate(area, true, 1, 1, false, true).waveform == 14
+                  && makeUpdate(area, false, 1, 1, false, true).waveform == 257,
+          "Color waveform policy changed");
+    check(alignEpdcDamage(QRect(9, 2, 4, 5), 1072) == QRect(8, 2, 8, 5),
+          "PW3 damage alignment failed");
+    auto epdc = makeEpdcUpdate(area, false, 103);
+    check(epdc.hist_bw_waveform_mode == 1 && epdc.hist_gray_waveform_mode == 3 && epdc.temp == 4096,
+          "PW3 update ABI fields changed");
+    calls = 0;
+    result = submitUpdate(
+            epdc,
+            [&](unsigned long code, void *payload) {
+                if (++calls == 1) {
+                    check(code == epdcSendUpdate && payload == &epdc, "Wrong PW3 ioctl");
+                    return 0;
+                }
+                check(code == waitComplete && static_cast<Completion *>(payload)->marker == 103,
+                      "Wrong PW3 completion marker");
+                return 1;
+            },
+            [] { return 0; });
+    check(result.ok && calls == 2, "PW3 completion rejected");
     std::puts("Kindle MTK ABI, damage bounds, stride, inversion and swipe guards passed.");
 }

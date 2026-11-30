@@ -10,6 +10,7 @@ foreach(required bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge
         plugins/platforms/libqkindle.so plugins/sqldrivers/libqsqlite.so
         plugins/tls/libqopensslbackend.so assets/manifest.json bin/qt.conf
         launcher/launch.sh launcher/supervisor.sh launcher/check-storage.sh launcher/check-model.sh
+        launcher/check-runtime.sh launcher/runtime-target
         lib/libQt6Core.so.6 lib/libQt6Gui.so.6 lib/libQt6Widgets.so.6 lib/libQt6Network.so.6
         lib/libQt6Sql.so.6 lib/libQt6Sensors.so.6 lib/libssl.so.3 lib/libcrypto.so.3
         lib/libstdc++.so.6 lib/libgcc_s.so.1 lib/libatomic.so.1 lib/libz.so.1 licenses/Kobalt-MIT.txt)
@@ -35,6 +36,15 @@ string(JSON version GET "${assets}" version)
 if(NOT version MATCHES "^[A-Za-z0-9_.+-]+$")
     message(FATAL_ERROR "Invalid package version")
 endif()
+file(READ "${input}/kobalt/launcher/runtime-target" runtime_target)
+string(STRIP "${runtime_target}" runtime_target)
+if(NOT runtime_target MATCHES "^(pw5|pw3|colorsoft)$")
+    message(FATAL_ERROR "Invalid runtime target")
+endif()
+if(NOT info MATCHES "kobaltBuildNumber = \"([1-9][0-9]*)\"")
+    message(FATAL_ERROR "Missing shared source build number")
+endif()
+set(build_number "${CMAKE_MATCH_1}")
 string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef suffix)
 set(stage "${BUILD}/experimental-package-${suffix}")
 file(MAKE_DIRECTORY "${stage}")
@@ -84,12 +94,35 @@ configure_file("${root}/doc/kindle-install.md" "${stage}/INSTALL.md" COPYONLY)
 file(SHA256 "${input}/kobalt/bin/kobalt" executable_sha256)
 file(WRITE "${stage}/Kobalt-build.json"
     "{\n  \"experimental\": true,\n  \"version\": \"${version}\",\n  \"commit\": \"${commit}\",\n  \"modified\": ${modified},\n  \"executable_sha256\": \"${executable_sha256}\",\n  \"target\": \"kindle-armhf\",\n  \"testing_targets\": [\"Paperwhite 5 (11th generation), firmware 5.19.2\", \"Kindle Basic (2022), firmware 5.19.2\", \"Paperwhite 4 (10th generation), firmware 5.18.1.1.1\", \"Kindle Basic (2019), firmware 5.18.1.1.1\"],\n  \"verification\": \"Experimental; package generation does not certify hardware support. Read INSTALL.md.\"\n}\n")
+file(READ "${stage}/Kobalt-build.json" metadata)
+string(JSON metadata SET "${metadata}" target "\"kindle-${runtime_target}\"")
+string(JSON metadata SET "${metadata}" build_number "${build_number}")
+string(JSON metadata REMOVE "${metadata}" testing_targets)
+file(WRITE "${stage}/Kobalt-build.json" "${metadata}\n")
 list(APPEND files INSTALL.md Kobalt-build.json documents/Kobalt.sh kobalt/launcher/kobalt-cover.png)
 list(SORT files)
 set(archive "${BUILD}/Kobalt-Kindle-experimental.zip")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${stage}/archive.zip" --format=zip
     "--mtime=2000-01-01 00:00:00 UTC" ${files}
     WORKING_DIRECTORY "${stage}" COMMAND_ERROR_IS_FATAL ANY)
+if(runtime_target STREQUAL colorsoft)
+    include("${CMAKE_CURRENT_LIST_DIR}/kpm-version.cmake")
+    kobalt_kindle_kpm_version("${version}" "${build_number}")
+    set(description "Kobalt ${version} personal reader for Kindle Colorsoft")
+    configure_file("${CMAKE_CURRENT_LIST_DIR}/kpm/manifest.json.in" "${stage}/manifest.json" @ONLY)
+    foreach(name install.sh uninstall.sh launch.sh)
+        configure_file("${CMAKE_CURRENT_LIST_DIR}/kpm/${name}" "${stage}/${name}" COPYONLY)
+    endforeach()
+    configure_file("${CMAKE_CURRENT_LIST_DIR}/kpm/Kobalt.sh" "${stage}/scriptlets/Kobalt.sh" COPYONLY)
+    set(kpm "${BUILD}/Kobalt-Kindle-experimental.kpkg")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E tar czf "${stage}/archive.kpkg"
+        "--mtime=2000-01-01 00:00:00 UTC"
+        manifest.json install.sh uninstall.sh launch.sh scriptlets kobalt INSTALL.md Kobalt-build.json
+        WORKING_DIRECTORY "${stage}" COMMAND_ERROR_IS_FATAL ANY)
+    file(RENAME "${stage}/archive.kpkg" "${kpm}")
+    file(SHA256 "${kpm}" kpm_digest)
+    file(WRITE "${kpm}.sha256" "${kpm_digest}  Kobalt-Kindle-experimental.kpkg\n")
+endif()
 file(RENAME "${stage}/archive.zip" "${archive}")
 file(SHA256 "${archive}" digest)
 file(WRITE "${archive}.sha256" "${digest}  Kobalt-Kindle-experimental.zip\n")

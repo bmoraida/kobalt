@@ -5,8 +5,8 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <sys/prctl.h>
 #include <unistd.h>
 
@@ -14,23 +14,9 @@
 typedef void Lipc;
 typedef void LipcEvent;
 typedef int (*EventCallback)(Lipc *, const char *, LipcEvent *, void *);
-typedef int (*PropertyCallback)(Lipc *, const char *, void *, void *);
 static int wake_pipe[2] = { -1, -1 };
 static volatile sig_atomic_t stopping;
 static volatile sig_atomic_t overflow;
-
-static int module_present(const char *modules, const char *name)
-{
-    const size_t length = strlen(name);
-    const char *at = modules;
-    while ((at = strstr(at, name)) != NULL) {
-        if ((at == modules || at[-1] == ' ' || at[-1] == '\t' || at[-1] == '\n')
-            && (at[length] == 0 || at[length] == ' ' || at[length] == '\t' || at[length] == '\n'))
-            return 1;
-        at += length;
-    }
-    return 0;
-}
 
 static void terminate(int sig)
 {
@@ -43,15 +29,6 @@ static void terminate(int sig)
         (void)ignored;
     }
     errno = saved;
-}
-
-static int framework_started(Lipc *handle, const char *name, void *value, void *data)
-{
-    (void)handle;
-    (void)name;
-    (void)data;
-    *(int *)value = 1;
-    return 0;
 }
 
 static int event_received(Lipc *handle, const char *name, LipcEvent *event, void *data)
@@ -112,33 +89,28 @@ int main(void)
     }
     Lipc *(*LipcOpenEx)(const char *, int *);
     void (*LipcClose)(Lipc *);
-    int (*LipcRegisterIntProperty)(Lipc *, const char *, PropertyCallback, PropertyCallback,
-                                   void *);
     int (*LipcSubscribeExt)(Lipc *, const char *, const char *, EventCallback, void *);
     int (*LipcSetIntProperty)(Lipc *, const char *, const char *, int);
-    int (*LipcSetStringProperty)(Lipc *, const char *, const char *, const char *);
-    int (*LipcGetStringProperty)(Lipc *, const char *, const char *, char **);
-    void (*LipcFreeString)(char *);
     LOAD(LipcOpenEx);
     LOAD(LipcClose);
-    LOAD(LipcRegisterIntProperty);
     LOAD(LipcSubscribeExt);
     LOAD(LipcSetIntProperty);
-    LOAD(LipcSetStringProperty);
-    LOAD(LipcGetStringProperty);
-    LOAD(LipcFreeString);
+    /* The paused stock UI keeps running: its framework owns com.lab126.kaf
+       and publishes frameworkStarted. Claiming that name fails with error 17,
+       so listen through an anonymous client and leave the framework alone. */
     int error = 0;
-    Lipc *handle = LipcOpenEx("com.lab126.kaf", &error);
+    Lipc *handle = NULL;
+    Lipc *(*LipcOpenNoName)(void);
+    *(void **)(&LipcOpenNoName) = dlsym(library, "LipcOpenNoName");
+    if (LipcOpenNoName)
+        handle = LipcOpenNoName();
+    if (!handle)
+        handle = LipcOpenEx("com.lab126.kobalt.power", &error);
     if (!handle) {
-        fprintf(stderr, "Cannot own framework service: %d\n", error);
+        fprintf(stderr, "Cannot open power client beside the framework: %d\n", error);
         return 1;
     }
     int result = 1;
-    error = LipcRegisterIntProperty(handle, "frameworkStarted", framework_started, NULL, NULL);
-    if (error != 0) {
-        fprintf(stderr, "Cannot publish framework state: %d\n", error);
-        goto done;
-    }
 
     static const struct
     {
@@ -157,51 +129,6 @@ int main(void)
             goto done;
         }
     }
-
-    enum { splash, screensaver, overlay_count };
-
-    static const char *const overlays[overlay_count] = { "splash", "screensaver" };
-    int requested[overlay_count] = { 0 };
-    struct timespec began, now;
-    clock_gettime(CLOCK_MONOTONIC, &began);
-    for (;;) {
-        char *modules = NULL;
-        error = LipcGetStringProperty(handle, "com.lab126.blanket", "load", &modules);
-        if (error != 0 || !modules || stopping) {
-            if (modules)
-                LipcFreeString(modules);
-            fprintf(stderr, "Cannot inspect stock screen overlays: %d (stopping=%d)\n", error,
-                    stopping);
-            goto done;
-        }
-        int present = 0;
-        for (unsigned i = 0; i < overlay_count; ++i) {
-            if (!module_present(modules, overlays[i])) {
-                requested[i] = 0;
-                continue;
-            }
-            // Some firmware still lists splash after accepting unload. Only the
-            // screensaver must disappear before we take over its lifecycle.
-            if (i == splash && requested[i])
-                continue;
-            present = 1;
-            // Some firmware rejects unload when an overlay is already absent.
-            // Trust the module list and retry transient failures until the deadline.
-            if (!requested[i])
-                requested[i] =
-                        LipcSetStringProperty(handle, "com.lab126.blanket", "unload", overlays[i])
-                        == 0;
-        }
-        LipcFreeString(modules);
-        if (!present)
-            break;
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        if (now.tv_sec - began.tv_sec >= 5) {
-            fprintf(stderr, "Stock screen overlays did not unload\n");
-            goto done;
-        }
-        usleep(100000);
-    }
     if (write(STDOUT_FILENO, "ready\n", 6) != 6) {
         perror("Power bridge readiness output");
         goto done;
@@ -210,6 +137,9 @@ int main(void)
     char pending[512];
     size_t used = 0;
     int deferred = 0;
+    /* The reader reports with "p" once its sleep frame is on the panel. A
+     * full-screen refresh outlasts the short default deferral. */
+    int presented = 0;
     while (!stopping && !overflow) {
         if (poll(fds, 2, -1) < 0) {
             if (errno == EINTR)
@@ -226,6 +156,8 @@ int main(void)
             /* Commands carry no user values. Coalesce activity notifications. */
             if (memchr(commands, 'a', (size_t)n))
                 LipcSetIntProperty(handle, "com.lab126.powerd", "touchScreenSaverTimeout", 1);
+            if (memchr(commands, 'p', (size_t)n))
+                presented = 1;
         }
         if (!(fds[0].revents & POLLIN))
             continue;
@@ -241,12 +173,16 @@ int main(void)
             if ((name_length == strlen("goingToScreenSaver")
                  && !memcmp(pending + first, "goingToScreenSaver", name_length))
                 || (name_length == strlen("outOfScreenSaver")
-                    && !memcmp(pending + first, "outOfScreenSaver", name_length)))
+                    && !memcmp(pending + first, "outOfScreenSaver", name_length))) {
                 deferred = 0;
+                presented = 0;
+            }
             if (!deferred && name_length == strlen("readyToSuspend")
                 && !memcmp(pending + first, "readyToSuspend", name_length)) {
                 deferred = 1;
-                LipcSetIntProperty(handle, "com.lab126.powerd", "deferSuspend", 2);
+                /* One bounded deferral per sleep cycle. Without the reader's report the
+                 * sleep frame may still be drawing, so allow it the time to finish. */
+                LipcSetIntProperty(handle, "com.lab126.powerd", "deferSuspend", presented ? 2 : 6);
             }
             const size_t length = i - first + 1;
             if (write(STDOUT_FILENO, pending + first, length) != (ssize_t)length) {

@@ -2,17 +2,27 @@
 
 # KUAL invokes this wrapper. The supervisor survives both its caller and an app crash.
 set -eu
+# Kobalt pauses the stock interface while it runs, as KOReader does, so Home
+# returns almost at once. --pause-ui is accepted from older menus; the former
+# stop mode, which shut the framework down and cold-booted it, is retired.
+case "${1:-}" in
+    --pause-ui) shift ;;
+    --stop-ui)
+        echo 'Kobalt no longer stops the stock UI. Start it without --stop-ui.' >&2
+        exit 1
+        ;;
+esac
 APP_DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
-# Reject other ABIs before the supervisor stops any stock service.
 serial=''
 IFS= read -r serial < /proc/usid || [ -n "$serial" ]
 KOBALT_KINDLE_DISPLAY_PROFILE=$(sh "$APP_DIR/launcher/check-model.sh" "$serial") || exit 1
 export KOBALT_KINDLE_DISPLAY_PROFILE
 unset serial
-if [ "$(uname -s)" != Linux ] || [ ! -e /lib/ld-linux-armhf.so.3 ]; then
-    echo 'Kobalt Kindle requires a hard-float Kindle Linux system.' >&2
+if [ "$(uname -s)" != Linux ]; then
+    echo 'Kobalt Kindle requires Kindle Linux.' >&2
     exit 1
 fi
+sh "$APP_DIR/launcher/check-runtime.sh" "$APP_DIR" || exit 1
 if [ -e /var/local/system/userpasswdenabled ]; then
     echo 'Kobalt prototype cannot run with the Kindle passcode enabled.' >&2
     exit 1
@@ -21,7 +31,8 @@ fi
 [ -x "$APP_DIR/bin/kobalt-power-bridge" ] || { echo 'Kindle power bridge is missing.' >&2; exit 1; }
 [ -f "$APP_DIR/launcher/supervisor.sh" ] || exit 1
 sh "$APP_DIR/launcher/check-storage.sh" "$APP_DIR" || exit 1
-for tool in status start stop nohup usleep readlink ps grep umount lipc-get-prop lipc-set-prop; do
+required_tools='status nohup usleep readlink ps grep umount lipc-get-prop lipc-set-prop pidof cat sed head date'
+for tool in $required_tools; do
     command -v "$tool" >/dev/null || { echo "Required Kindle command missing: $tool" >&2; exit 1; }
 done
 

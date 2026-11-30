@@ -84,6 +84,7 @@ struct SettingsPanelInputs
     bool automaticBookOpeningSupported = false;
     // The host can turn Wi-Fi off when a book opens, or previews a host that can.
     bool wifiPowerSaverSupported = false;
+    bool wifiControlSupported = false;
     bool readerStandbySupported = false;
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updateChannel;
@@ -231,6 +232,8 @@ public:
     void setZenLightAvailable(bool available);
     void setZenSync(bool ready, bool enabled, const QString &last, const QString &automatic);
     ui::DescribedOption *automaticOpeningOption = nullptr, *minimalAnnotationOption = nullptr;
+    // Null unless the host can switch its wireless radios.
+    ui::DescribedOption *airplaneModeOption = nullptr;
     ui::CaptionButton *defaultFontButton = nullptr, *uiFontButton = nullptr,
                       *uiMonoFontButton = nullptr, *headerFooterFontButton = nullptr,
                       *headerFooterWeightButton = nullptr;

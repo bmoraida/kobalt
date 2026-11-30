@@ -5908,8 +5908,9 @@ void checkAndroidBrightness(int preset, bool dark, bool supportsWarmth, bool scr
     QVERIFY(revealSettingsOption(fixture, "settingsEdgeLight"));
     auto *edge = qobject_cast<QCheckBox *>(fixture.widget("settingsEdgeLight"));
     QVERIFY(edge && edge->isEnabled());
-    QCOMPARE(edge->text(), supportsWarmth ? QString("Adjust light with edge swipes")
-                                         : QString("Swipe along the left edge to adjust brightness"));
+    QCOMPARE(edge->text(),
+             supportsWarmth ? QString("Adjust light with edge swipes")
+                            : QString("Swipe along the left edge to adjust brightness"));
     if (screenshots)
         capturePages(fixture, name + "-android-brightness-controls", "settingsOptions");
     QVERIFY(fixture.press("settingsSystem"));
@@ -7985,6 +7986,45 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY2(last - first + 1 >= full - ui::px(8), "the scan caption was elided");
             view->setScanning(false, 17);
         }
+    }
+
+    // With the dark mode and Wi-Fi switches beside Search, the book count
+    // ends before them instead of being painted underneath.
+    void libraryCountBesideSwitches()
+    {
+        Fixture fixture(false, false, true, true);
+        QVERIFY(fixture.prepared);
+        auto *start = fixture.window.findChild<standalone::StartScreen *>();
+        QVERIFY(start);
+        fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(1);
+        start->showLibrary();
+        auto *view = start->library();
+        auto *canvas = start->libraryCanvas();
+        QTRY_VERIFY(view->isVisible() && view->size() == canvas->sceneRect().size().toSize()
+                    && view->width() == 1072);
+        view->setDarkMode = [](bool) { };
+        view->setWifiEnabled = [](bool) { };
+        view->setWifi(true, true, 3);
+        auto *wifi = view->findChild<QWidget *>("libraryWifi");
+        auto *search = view->findChild<QWidget *>("librarySearch");
+        QVERIFY(wifi && search);
+        QTRY_VERIFY(wifi->isVisible());
+        QVERIFY(wifi->x() < search->x() - ui::metrics::chrome::cellWidth);
+        // The view's own paint, without its buttons, has the count's ink
+        // left of the switches and none from Wi-Fi to Search.
+        const int bar = ui::metrics::chrome::actionHeight - ui::metrics::chrome::heavyRule;
+        QImage image(view->width(), bar, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        view->render(&image, {}, QRegion(0, 0, view->width(), bar), QWidget::DrawWindowBackground);
+        const auto inked = [&image](int from, int to) {
+            for (int x = from; x < to; ++x)
+                for (int y = 0; y < image.height(); ++y)
+                    if (qGray(image.pixel(x, y)) < 200)
+                        return true;
+            return false;
+        };
+        QVERIFY2(inked(wifi->x() - ui::px(160), wifi->x()), "the book count is missing");
+        QVERIFY2(!inked(wifi->x(), search->x()), "the book count is under the switches");
     }
 
     void libraryHold()
@@ -24857,6 +24897,48 @@ private slots:
             view->findChild<QPushButton *>("libraryMoreFolders")->click();
             QTRY_VERIFY(view->findChild<QWidget *>("libraryFolders")->isVisible());
             QVERIFY(capture(fixture, name + "-folders-empty"));
+            // The Kindle host supplies local storage listings to this shared
+            // picker. Gallery data stays deterministic and reads no host folders.
+            view->addFolder = [view] { view->showFolderPicker("/mnt/us"); };
+            view->browseFolder = [view](const QString &path) {
+                view->setFolderPickerLocation(
+                        { path,
+                          {},
+                          { path + "/Books", path + "/documents", path + "/epubs" },
+                          {} });
+            };
+            view->findChild<QPushButton *>("libraryFoldersAdd")->click();
+            QTRY_VERIFY(view->findChild<QWidget *>("libraryFolderPicker")
+                        && view->findChild<QWidget *>("libraryFolderPicker")->isVisible());
+            QVERIFY(capture(fixture, name + "-folder-picker"));
+            view->setFolderPickerLocation({ "/mnt/us/Books",
+                                            "/mnt/us",
+                                            { "/mnt/us/Books/Classics", "/mnt/us/Books/Novels" },
+                                            {} });
+            QVERIFY(capture(fixture, name + "-folder-picker-nested"));
+            view->setFolderPickerLocation({ "/mnt/us/Books/Empty", "/mnt/us/Books", {}, {} });
+            QVERIFY(capture(fixture, name + "-folder-picker-empty"));
+            view->setFolderPickerLocation({ "/mnt/us/Books/Unavailable",
+                                            "/mnt/us/Books",
+                                            {},
+                                            strings::get("library.folder_picker_unavailable") });
+            QVERIFY(capture(fixture, name + "-folder-picker-error"));
+            view->closeFolderPicker();
+            view->findChild<QPushButton *>("libraryFoldersBack")->click();
+            view->findChild<QPushButton *>("libraryMore")->click();
+            QVERIFY(capture(fixture, name + "-book-picker-entry"));
+            view->showBookPicker("/mnt/us/epubs");
+            view->setFolderPickerLocation(
+                    { "/mnt/us/epubs",
+                      "/mnt/us",
+                      { "/mnt/us/epubs/Classics" },
+                      {},
+                      { "/mnt/us/epubs/Trevelyan's Type Tester.epub",
+                        "/mnt/us/epubs/A Book with a Longer Filename.EPUB" } });
+            QVERIFY(capture(fixture, name + "-book-picker"));
+            view->setFolderPickerLocation({ "/mnt/us/Empty", "/mnt/us", {}, {} });
+            QVERIFY(capture(fixture, name + "-book-picker-empty"));
+            view->closeFolderPicker();
         }
         for (const bool reading : { true, false }) {
             Fixture fixture(dark, false, true, reading);
@@ -24945,6 +25027,18 @@ private slots:
             press("librarySort");
             press("libraryCoverLarge");
             QVERIFY(capture(fixture, name + "-grid-large"));
+            // Each cover carries its author and series on a plate; then the
+            // plates go again, so the later captures keep bare covers.
+            press("librarySort");
+            press("libraryCoverMedium");
+            press("librarySort");
+            press("libraryLabelAuthorSeries");
+            QVERIFY(view->findChild<QWidget *>("librarySortSheet")->isHidden());
+            QVERIFY(capture(fixture, name + "-grid-labels"));
+            press("librarySort");
+            press("libraryLabelNone");
+            press("librarySort");
+            press("libraryCoverLarge");
             press("libraryPrevious"); // The pager wraps from the first page to the last.
             QVERIFY(capture(fixture, name + "-grid-last"));
             press("libraryMore");

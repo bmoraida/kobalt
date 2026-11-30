@@ -10,8 +10,12 @@ The launcher accepts these models. Earlier Kobalt builds were tested on a physic
 | Kindle Basic (2022) | 5.19.2 | MediaTek |
 | Paperwhite 4 (10th generation) | 5.18.1.1.1 | Rex |
 | Kindle Basic (2019) | 5.18.1.1.1 | Rex |
+| Paperwhite 3 (7th generation), separate softfp package | 5.13.5 | i.MX6 |
+| Colorsoft (first generation), separate Colorsoft package | 5.20.1 | MediaTek RGB |
 
 Install on a listed model and firmware only. Rex models use ordinary page turns and have no warm light.
+
+The PW3 and Colorsoft ports need fresh package and physical checks after integration with the current reader. Use the matching target's package; the default hard-float package cannot run on PW3 softfp firmware.
 
 ## Before installation
 
@@ -36,13 +40,15 @@ The package includes its own Qt libraries. It does not replace stock firmware li
 
 ## Use and exit
 
-Use **Rescan books** in the Library’s three-dot menu after adding EPUBs over USB. The Kindle scans its `documents` folder by default. Open a book from the Library. The Library arrow in the reader closes the book. The Library's three-dot menu contains **Exit Kobalt**. Wait for Kindle Home before copying files or launching another reader. Returning to the stock interface may take a few minutes.
+Use **Rescan all folders** in Library folders after adding EPUBs over USB. The Kindle scans its `documents` folder by default. **Library folders → Add folder** lets you choose another folder in user storage; **Open book** lets you choose a single EPUB. Open a book from the Library. The Library arrow in the reader closes the book. The Library's three-dot menu contains **Exit Kobalt**. Wait for Kindle Home before copying files or launching another reader. The launcher resumes the paused stock interface and opens Home.
 
-When you lock the Kindle from Kobalt’s Library, the selected sleep design uses the most recently opened book that has not been marked unread. A private book stays anonymous. Designs that need a reading page use the cached cover when available. A cover-only design with no eligible cover uses the plain Kobalt sleep screen.
+If you choose a folder in **Library → Sleep wallpapers**, the Library can show a random image from it when the Kindle locks. Otherwise, the selected sleep design uses the most recently opened book that has not been marked unread. A private book stays anonymous. Designs that need a reading page use the cached cover when available. A cover-only design with no eligible cover uses the plain Kobalt sleep screen.
 
 For a first test, check taps, page turns, a full refresh after closing a menu, brightness, warmth, battery, sleep and wake. Open and close a book several times, then exit to Kindle Home. Report the model, firmware, source revision from `Kobalt-build.json`, exact action and result. Remove private information before sharing logs from `kobalt/logs`.
 
 ## Update, roll back or remove
+
+The personal Colorsoft package uses KPM. When installed from a KPM repository, choose **Check for updates** from the Kobalt Library and accept **Update and restart**. Kobalt closes, then the launcher runs KPM and starts the installed reader. If Kobalt cannot open, exit to Kindle Home and run `/var/local/kmc/bin/kpm -y install kobalt` over SSH to install from the configured feed. The [personal feed](https://git.bjcm.cloud/brenton/kobalt-kpm/raw/branch/main/manifest.v2.json) lists its available builds.
 
 Exit Kobalt and wait for Kindle Home first. Back up the entire `kobalt` folder, especially `kobalt/data`, before an update. Copy the new package over the old runtime and preserve `kobalt/data`. If you launch from the Kindle Library, also update `documents/Kobalt.sh`. The ZIP contains no profile and should not replace it. Keep the ZIP and build manifest together so you can identify the installed version.
 
