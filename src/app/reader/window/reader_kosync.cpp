@@ -2,6 +2,8 @@
 #include "app/reader/settings/settings_panel.h"
 #include "support/strings.h"
 #include "support/diagnostics.h"
+#include "ui/controls/text.h"
+#include "ui/style/styles.h"
 #include <QTimer>
 #include "app/reader/views/kosync_notice.h"
 #include "app/reader/views/sync_choice.h"
@@ -45,6 +47,16 @@ void Reader::kosyncStatus(const QString &message)
 
 void Reader::buildKosync()
 {
+    if (services.showBackgroundSyncStatus) {
+        backgroundKosyncStatus = new ui::InterfaceLabel(strings::get("kosync.syncing"), this);
+        backgroundKosyncStatus->setObjectName("kindleBackgroundKosyncStatus");
+        backgroundKosyncStatus->setAttribute(Qt::WA_TransparentForMouseEvents);
+        backgroundKosyncStatus->setContentsMargins(ui::px(8), ui::px(4), ui::px(8), ui::px(4));
+        ui::readerStyle(backgroundKosyncStatus,
+                        ui::styles::font(ui::metrics::chrome::captionText)
+                                + "background:palette(window);border:1px solid palette(mid);");
+        backgroundKosyncStatus->hide();
+    }
     kosyncIntervalClock = ReadingTimer(services.monotonicMilliseconds);
     kosyncIntervalClock.start();
     if (services.kosyncHttp)
@@ -97,6 +109,7 @@ void Reader::buildKosync()
                     kosyncOpeningGrace.stop();
                     kosyncPresentationReady = {};
                     hideKosyncOpening();
+                    updateBackgroundKosyncStatus();
                     break;
                 case Coordinator::EventKind::FinalStarted:
                     hideKosyncOpening();
@@ -340,12 +353,33 @@ void Reader::showZenSettings()
 
 void Reader::updateKosyncToolbar()
 {
+    updateBackgroundKosyncStatus();
     if (!toolbarComposition.sync || !kosyncClient)
         return;
     toolbarComposition.sync->setVisible(features::enabled(preferences, features::Kosync)
                                         && kosyncClient->signedIn() && !kosyncClient->automatic()
                                         && !book->usesNativeCloudSync() && !zenMode());
     toolbarComposition.sync->setEnabled(!syncCoordinator->busy());
+}
+
+void Reader::updateBackgroundKosyncStatus()
+{
+    if (!backgroundKosyncStatus || !syncCoordinator || !topControls)
+        return;
+    const bool active = kosyncClient->automatic() && syncCoordinator->busy() && !kosyncOpening
+            && !kosyncDialog && !closing && !lifecycleHidden && !services.suspended()
+            && !settingsVisible();
+    if (active) {
+        backgroundKosyncStatus->resize(backgroundKosyncStatus->sizeHint());
+        const int inset = ui::px(8);
+        const int top =
+                topControls->isVisible() ? topControls->geometry().bottom() + 1 : safeArea().top;
+        backgroundKosyncStatus->move(width() - backgroundKosyncStatus->width() - inset,
+                                     top + inset);
+        if (backgroundKosyncStatus->isHidden())
+            backgroundKosyncStatus->raise();
+    }
+    backgroundKosyncStatus->setVisible(active);
 }
 
 void Reader::requestManualKosync()
@@ -498,6 +532,9 @@ void Reader::synchronizeKosync(bool interactive)
             kosyncStatus(strings::get("kosync.native_sync"));
         return;
     }
+    if (!interactive && services.waitForWifiOnWake && kosyncWaking && !wifiConnected
+        && kosyncClient->signedIn() && kosyncAutomatic() && kosyncClient->schedule().onSleepWake)
+        return;
     if (kosyncRadioOff()) {
         if (interactive)
             kosyncStatus(strings::get("kosync.wifi_off"));
@@ -530,11 +567,11 @@ void Reader::synchronizeKosync(bool interactive)
         || (!interactive && topControls->isVisible()))
         return;
     const bool opening = !kosyncStarted && !interactive;
+    const bool waking = opening && std::exchange(kosyncWaking, false);
     // Opening and waking each have their own switch. A skipped one still
     // counts as started, so periodic syncs and Sync now continue as usual.
     if (opening
-        && !(std::exchange(kosyncWaking, false) ? kosyncClient->schedule().onSleepWake
-                                                : kosyncClient->schedule().onOpen)) {
+        && !(waking ? kosyncClient->schedule().onSleepWake : kosyncClient->schedule().onOpen)) {
         kosyncStarted = true;
         // The interval starts now, so the first page does not do the skipped sync.
         kosyncSubmitted = kosyncClock();
@@ -545,7 +582,7 @@ void Reader::synchronizeKosync(bool interactive)
         return;
     kosyncStarted = true;
     kosyncSubmitted = kosyncClock();
-    if (opening && !kosyncClient->schedule().quietOpen)
+    if (opening && !(waking && services.waitForWifiOnWake) && !kosyncClient->schedule().quietOpen)
         showKosyncOpening();
     using Connection = kosync::SyncCoordinator::Connection;
     const auto connection = interactive    ? Connection::Interactive

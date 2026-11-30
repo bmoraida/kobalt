@@ -1714,6 +1714,8 @@ int main(int argc, char **argv)
         for (const auto icon : { ControlIcon::SearchChapter, ControlIcon::SearchBefore,
                                  ControlIcon::SearchAfter, ControlIcon::DeviceRotate })
             icons.append(int(icon));
+        for (int id = int(ControlIcon::WifiNone); id <= int(ControlIcon::WifiPulseOuter); ++id)
+            icons.append(id);
         for (const int id : icons) {
             const auto black = controlIcon(ControlIcon(id))
                                        .pixmap(64, 64)
@@ -6226,8 +6228,8 @@ int main(int argc, char **argv)
         scrubber.setBook(1100, 2400, {}, {});
         scrubber.showCurrentPage();
         const auto *slider = scrubber.slider();
-        require(scrubber.selectedPage() == 1100 && slider->value() == 1100
-                        && slider->minimum() > 0 && slider->maximum() < 2399
+        require(scrubber.selectedPage() == 1100 && slider->value() == 1100 && slider->minimum() > 0
+                        && slider->maximum() < 2399
                         && slider->maximum() - slider->minimum() + 1 <= 1000,
                 "Whole-book Navigate handoff lost the initial zoom range");
     }

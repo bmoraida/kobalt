@@ -90,7 +90,8 @@ target_link_libraries(kobalt_kindle PRIVATE Qt6::Widgets Qt6::Network Qt6::Sql "
     "${prefix}/lib/libwebpdecoder.a" "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a"
     "${KOBALT_TEST_PNG}" ZLIB::ZLIB)
 if(UNIX AND NOT APPLE)
-    target_link_libraries(kobalt_kindle PRIVATE dl pthread)
+    # Older Kindle glibc exposes clock_gettime in librt.
+    target_link_libraries(kobalt_kindle PRIVATE dl pthread rt)
     target_link_options(kobalt_kindle PRIVATE "LINKER:--export-dynamic-symbol=kobalt_kindle_blocking")
     set_target_properties(kobalt_kindle PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
 endif()

@@ -74,7 +74,8 @@ signals:
 
 private:
     Properties properties;
-    QTimer poll;
+    QTimer poll, wakeWifiPoll;
+    QElapsedTimer wakeWifiElapsed;
     DeviceState state_;
     QMap<QString, PropertyReply> sample;
     bool reading = false, stopped = false, initialized_ = false;

@@ -75,6 +75,11 @@ struct ReaderHostServices
     ReaderBrand brand = ReaderBrand::Other;
     // Standalone hosts return to their Library; Kobo uses the default exit label.
     QString backButtonLabel;
+    // Optional action that exits the standalone app from the in-book menu.
+    std::function<void()> exitApplication;
+    bool animateWifiSearch = false;
+    bool waitForWifiOnWake = false;
+    bool showBackgroundSyncStatus = false;
     // Desktop-only presentation preferences; fixtures retain device chrome.
     bool desktopUi = false;
     // Narrow phone form factor, resolved from native bounds and reader density.

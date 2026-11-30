@@ -12,6 +12,7 @@
 #include <QVariant>
 #include <cmath>
 #include <QtMath>
+#include <utility>
 #include "brand_wordmark.h"
 
 namespace kobalt::ui {
@@ -236,7 +237,38 @@ BluetoothIndicator::BluetoothIndicator(QWidget *parent) : QWidget(parent)
     hide();
 }
 
-WifiIndicator::WifiIndicator(QWidget *parent) : QWidget(parent)
+WifiSearchPulse::WifiSearchPulse(std::function<void(ControlIcon)> update)
+{
+    timer.setInterval(550);
+    QObject::connect(&timer, &QTimer::timeout, &timer, [this, update = std::move(update)] {
+        constexpr ControlIcon frames[] = { ControlIcon::WifiNone, ControlIcon::WifiPulseInner,
+                                           ControlIcon::WifiPulseMiddle,
+                                           ControlIcon::WifiPulseOuter };
+        constexpr int frameCount = sizeof(frames) / sizeof(frames[0]);
+        if (++frame == 3 * frameCount)
+            timer.stop();
+        update(frames[frame % frameCount]);
+    });
+}
+
+void WifiSearchPulse::start()
+{
+    frame = 0;
+    timer.start();
+}
+
+void WifiSearchPulse::stop()
+{
+    timer.stop();
+}
+
+WifiIndicator::WifiIndicator(QWidget *parent)
+    : QWidget(parent),
+      pulse([this](ControlIcon icon) {
+          pulseIcon = icon;
+          update();
+      }),
+      pulseIcon(ControlIcon::WifiNone)
 {
     const int width = metrics::panel::wifiIconWidth;
     const int reference = metrics::panel::bluetoothIconSize;
@@ -255,6 +287,7 @@ bool WifiIndicator::setStatus(bool radio, bool online, int bars)
     enabled = radio;
     connected = online;
     strength = bars;
+    resetPulse();
     setAccessibleName(online && bars >= 0
                               ? strings::get("components.wifi_signal").arg(bars)
                               : strings::get(!radio            ? "components.wifi_off"
@@ -262,6 +295,35 @@ bool WifiIndicator::setStatus(bool radio, bool online, int bars)
                                                                : "components.wifi_connected"));
     update();
     return true;
+}
+
+void WifiIndicator::setSearchPulseEnabled(bool value)
+{
+    if (pulseEnabled == value)
+        return;
+    pulseEnabled = value;
+    resetPulse();
+    update();
+}
+
+void WifiIndicator::resetPulse()
+{
+    pulse.stop();
+    pulseIcon = ControlIcon::WifiNone;
+    if (pulseEnabled && enabled && !connected && isVisible())
+        pulse.start();
+}
+
+void WifiIndicator::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    resetPulse();
+}
+
+void WifiIndicator::hideEvent(QHideEvent *event)
+{
+    pulse.stop();
+    QWidget::hideEvent(event);
 }
 
 void WifiIndicator::paintEvent(QPaintEvent *)
@@ -273,11 +335,18 @@ void WifiIndicator::paintEvent(QPaintEvent *)
     // Map Nickel's 0..4 reports to Phosphor's four signal silhouettes.
     // The struck-through mark means the radio is off; a radio that is on but
     // not connected yet shows the empty signal.
-    const auto icon = !enabled           ? ControlIcon::WifiDisconnected
-            : !connected || strength < 0 ? ControlIcon::WifiNone
-                                         : levels[(strength * 3 + 2) / 4];
-    paintWifiStatusIcon(painter, icon, QRectF(0, (height() - side) / 2. - px(1), width(), side),
-                        palette().color(QPalette::WindowText));
+    const auto icon = !enabled ? ControlIcon::WifiDisconnected
+            : !connected       ? pulseIcon
+            : strength < 0     ? ControlIcon::WifiNone
+                               : levels[(strength * 3 + 2) / 4];
+    const auto ink = palette().color(QPalette::WindowText);
+    if (pulseEnabled)
+        paintStyledIcon(painter, widgetIconStyle(this), icon,
+                        QRect((width() - side) / 2, (height() - side) / 2 - px(1), side, side),
+                        ink);
+    else
+        paintWifiStatusIcon(painter, icon, QRectF(0, (height() - side) / 2. - px(1), width(), side),
+                            ink);
 }
 
 void BluetoothIndicator::paintEvent(QPaintEvent *)

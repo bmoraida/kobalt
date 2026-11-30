@@ -35,6 +35,7 @@ struct TouchState
     struct Position
     {
         int x = 0, y = 0;
+        bool knownX = false, knownY = false;
     };
 
     std::array<Position, maximumSlots> positions{};
@@ -46,6 +47,7 @@ struct TouchState
     bool sentDown = false;
     bool dropped = false;
     bool skipPacket = false;
+    bool unknownContact = false;
 
     void tracking(int id)
     {
@@ -82,6 +84,7 @@ struct TouchState
             return;
         auto &position = positions[slot];
         (horizontal ? position.x : position.y) = value;
+        (horizontal ? position.knownX : position.knownY) = true;
         if (primarySlot == slot) {
             x = position.x;
             y = position.y;
@@ -90,11 +93,31 @@ struct TouchState
 
     bool acceptsPosition() const { return !skipPacket && (primarySlot < 0 || slot == primarySlot); }
 
-    void frameSent()
+    bool hasPosition() const
     {
-        sentDown = down;
-        if (!down)
+        return primarySlot >= 0 && positions[primarySlot].knownX && positions[primarySlot].knownY;
+    }
+
+    void invalidatePositions()
+    {
+        for (auto &position : positions)
+            position.knownX = position.knownY = false;
+    }
+
+    bool frameReady()
+    {
+        if (down && !hasPosition())
+            unknownContact = true;
+        return !unknownContact;
+    }
+
+    void frameSent(bool delivered = true)
+    {
+        sentDown = delivered && down;
+        if (!down) {
             primarySlot = -1;
+            unknownContact = false;
+        }
         skipPacket = false;
     }
 };

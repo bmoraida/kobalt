@@ -303,7 +303,14 @@ printf '%s\n' "$5" > "$root/$4"
     // The service may also hear an "a" for activity; only the "p" reports count.
     check(wait([&] { return reported().count("p\n") == 1; }),
           "The presented sleep frame was not reported exactly once");
+    write(root + "/enable", "1");
+    write(root + "/cmState", "CONNECTING");
     device->simulatePowerEvent("outOfScreenSaver");
+    check(wait([&] { return device->state().wifi.enabled; }) && !device->state().wifi.connected,
+          "Wake announced Wi-Fi before association");
+    write(root + "/cmState", "CONNECTED");
+    check(wait([&] { return device->state().wifi.connected; }),
+          "Wi-Fi association after wake waited for the ordinary poll");
     device->sleepFramePresented();
     QThread::msleep(100);
     QCoreApplication::processEvents();

@@ -5,6 +5,8 @@
 #include <QFrame>
 #include <QFont>
 #include <QLabel>
+#include <QTimer>
+#include <functional>
 
 namespace kobalt::ui {
 void paintBrandIcon(QPainter &painter, const QRectF &bounds, const QColor &ink);
@@ -176,6 +178,20 @@ protected:
     void paintEvent(QPaintEvent *) override { }
 };
 
+enum class ControlIcon;
+
+class WifiSearchPulse
+{
+public:
+    explicit WifiSearchPulse(std::function<void(ControlIcon)> update);
+    void start();
+    void stop();
+
+private:
+    QTimer timer;
+    int frame = 0;
+};
+
 class WifiIndicator final : public QWidget
 {
 public:
@@ -184,12 +200,20 @@ public:
     bool active() const { return enabled && connected && strength > 0; }
 
     bool setStatus(bool enabled, bool connected, int strength);
+    void setSearchPulseEnabled(bool value);
 
 protected:
     void paintEvent(QPaintEvent *) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
+    void resetPulse();
+
+    WifiSearchPulse pulse;
+    ControlIcon pulseIcon;
     bool enabled = false, connected = false;
+    bool pulseEnabled = false;
     int strength = -1;
 };
 } // namespace kobalt::ui

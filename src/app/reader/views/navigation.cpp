@@ -918,6 +918,7 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
       settings(controls.settings),
       bookmarks(controls.bookmarks),
       annotate(controls.annotate),
+      exitApplication(controls.exitApplication),
       clock(controls.clock),
       session(controls.session),
       battery(controls.battery),
@@ -1335,12 +1336,20 @@ void Navigation::update(QSize size, const NavigationState &state)
     const bool zenView = state.zen && state.chaptersOpen && !settingsOpen;
     bar->setZenAttached(zenView);
     const int height = bar->navigationHeight();
+    const bool exitShown = exitApplication && state.visible && !settingsOpen && !state.chaptersOpen
+            && !state.searchOpen && state.active < 0;
+    const int exitHeight = exitShown ? int(chrome::actionHeight) : 0;
+    const int barBottom = size.height() - safeBottom - exitHeight;
+    if (exitApplication) {
+        if (exitShown)
+            exitApplication->setGeometry(0, barBottom, size.width(), exitHeight);
+        exitApplication->setVisible(exitShown);
+    }
     if (state.zen) {
         // A centered group, as wide as its visible tabs.
         const int width = bar->zenTabCount() * bar->zenCellWidth(size.width())
                 + 2 * (zenOutset() + int(toolbarBorder));
-        bar->setGeometry((size.width() - width) / 2, size.height() - safeBottom - height, width,
-                         height);
+        bar->setGeometry((size.width() - width) / 2, barBottom - height, width, height);
         // Attached, the group is square from the view's rule down. Above
         // that rule, the view shows.
         const auto shape = zenView
@@ -1349,7 +1358,7 @@ void Navigation::update(QSize size, const NavigationState &state)
         if (bar->mask() != shape)
             bar->setMask(shape);
     } else {
-        bar->setGeometry(0, size.height() - safeBottom - height, size.width(), height);
+        bar->setGeometry(0, barBottom - height, size.width(), height);
         if (!bar->mask().isEmpty())
             bar->clearMask();
     }

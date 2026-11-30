@@ -488,6 +488,11 @@ void Reader::startDeviceObservers()
             if (airplaneModeOption)
                 airplaneModeOption->setChecked(!state.enabled);
             wifiConnected = state.connected;
+            if (services.waitForWifiOnWake && kosyncWaking) {
+                updateBackgroundKosyncStatus();
+                if (state.connected)
+                    synchronizeKosync();
+            }
             if (menuWifi->setStatus(state.enabled, state.connected, state.strength)
                 && topControls->isVisible() && !lifecycleHidden)
                 syncNavigation();
@@ -846,6 +851,7 @@ void Reader::buildToolbar()
     toolbarComposition.bluetooth = menuBluetooth;
     menuWifi = new kobalt::ui::WifiIndicator(topControls);
     menuWifi->setObjectName("menuWifi");
+    menuWifi->setSearchPulseEnabled(services.animateWifiSearch);
     toolbarComposition.wifi = menuWifi;
     // Tapping the mark switches the radio where the host controls it.
     menuWifiSwitch = new kobalt::ui::TapArea(topControls);
@@ -887,6 +893,16 @@ void Reader::buildToolbar()
     connect(back, &QPushButton::pressed, returnTitle, repaintTitle);
     connect(back, &QPushButton::released, returnTitle, repaintTitle);
     connect(back, &QPushButton::clicked, this, [this] { close(); });
+    if (services.exitApplication) {
+        auto *exit = new ui::CellButton(ControlIcon::Door, this);
+        exit->setObjectName("readingMenuExitKobalt");
+        exit->setText(strings::get("reader.exit"));
+        exit->setProperty("themed_icon", true);
+        exit->setRule(Qt::TopEdge);
+        exit->hide();
+        connect(exit, &QPushButton::clicked, this, services.exitApplication, Qt::QueuedConnection);
+        toolbarComposition.exitApplication = exit;
+    }
     back->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     top->addStretch(1);
     auto *lightButton = iconButton(topControls, top, "readingMenuLight",

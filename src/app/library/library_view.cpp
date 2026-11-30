@@ -2,6 +2,7 @@
 #include "about_screen.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/panels.h"
 #include "ui/controls/loading.h"
 #include "ui/controls/options.h"
 #include "ui/controls/paging.h"
@@ -782,24 +783,11 @@ private:
 class WifiCell final : public ui::CellButton
 {
 public:
-    explicit WifiCell(QWidget *parent) : ui::CellButton(ui::ControlIcon::WifiDisconnected, parent)
+    explicit WifiCell(QWidget *parent)
+        : ui::CellButton(ui::ControlIcon::WifiDisconnected, parent),
+          pulse([this](ui::ControlIcon icon) { setGlyph(icon); })
     {
         setProperty("themed_icon", true);
-        pulse.setInterval(550);
-        connect(&pulse, &QTimer::timeout, this, [this] {
-            constexpr ui::ControlIcon frames[] = { ui::ControlIcon::WifiNone,
-                                                   ui::ControlIcon::WifiPulseInner,
-                                                   ui::ControlIcon::WifiPulseMiddle,
-                                                   ui::ControlIcon::WifiPulseOuter };
-            constexpr int frameCount = sizeof(frames) / sizeof(frames[0]);
-            // Settle on the disconnected glyph if there is no network nearby.
-            if (++frame == 3 * frameCount) {
-                pulse.stop();
-                setGlyph(mark);
-                return;
-            }
-            setGlyph(frames[frame % frameCount]);
-        });
     }
 
     void setStatus(ui::ControlIcon value, bool searching)
@@ -829,15 +817,13 @@ private:
     void syncPulse()
     {
         pulse.stop();
-        frame = 0;
         setGlyph(mark);
         if (searchingNetwork && isVisible())
             pulse.start();
     }
 
-    QTimer pulse;
+    ui::WifiSearchPulse pulse;
     ui::ControlIcon mark = ui::ControlIcon::WifiDisconnected;
-    int frame = 0;
     bool searchingNetwork = false;
 };
 

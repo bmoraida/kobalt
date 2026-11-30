@@ -321,7 +321,7 @@ void Reader::prepareTransition(std::function<void()> finished, bool usb)
     }
     auto completed = std::make_shared<bool>(false);
     auto complete = [this, request, finished](const QString &location, const QString &error,
-                                                   bool mapped) {
+                                              bool mapped) {
         if (request != closeRequest)
             return;
         saveTransition(request, location, error, mapped, finished);
@@ -371,9 +371,8 @@ void Reader::releaseUsbWrites(std::function<void()> finished)
     saveWait.after([this, finished] { releaseUsbWrites(finished); });
 }
 
-void Reader::saveTransition(quint64 request, const QString &location,
-                            const QString &error, bool mapped, std::function<void()> finished,
-                            int failures)
+void Reader::saveTransition(quint64 request, const QString &location, const QString &error,
+                            bool mapped, std::function<void()> finished, int failures)
 {
     if (request != closeRequest)
         return;
@@ -399,8 +398,8 @@ void Reader::saveTransition(quint64 request, const QString &location,
     }
     if (failures >= 3) {
         setProperty("reader_transition_save_failed", true);
-        kobalt::diagnostic("shutdown-save-failed",
-                           { { "attempts", failures } }, kobalt::DiagnosticSeverity::Error);
+        kobalt::diagnostic("shutdown-save-failed", { { "attempts", failures } },
+                           kobalt::DiagnosticSeverity::Error);
         if (allowFailedTransition || closeWithoutSaving) {
             closeWithoutSaving = true;
             finished();
@@ -787,6 +786,10 @@ void Reader::sleepReader(bool externalScreenVisible)
         pageScrubber->cancel();
     if (lifecycleHidden || closing)
         return;
+    if (services.animateWifiSearch)
+        menuWifi->setSearchPulseEnabled(false);
+    if (backgroundKosyncStatus)
+        backgroundKosyncStatus->hide();
     // Sleep takes over the save. Its eventual reply must not resume the old Exit on wake.
     const auto sleepRequest = ++closeRequest;
     sleepSaveRequest = sleepRequest;
@@ -992,6 +995,8 @@ void Reader::wakeReader()
         wakePositionEpoch = book->advancePositionSaveEpoch();
     }
     lifecycleHidden = false;
+    if (services.animateWifiSearch)
+        menuWifi->setSearchPulseEnabled(true);
     if (!closing && !exitPending)
         session->pauseHybridTurnPreparation(false);
     if (sleep::uses(preferences, sleep::Mode::Overlay))
@@ -3385,8 +3390,8 @@ void Reader::recordOpening()
 void Reader::finishExit()
 {
     if (!exitPending || closing || exportRunning || closeSaveError || session->busy()
-        || appearanceEdit.panelOpen() || appearanceEdit.applying()
-        || appearanceEdit.finishPending() || lifecycleHidden || services.suspended())
+        || appearanceEdit.panelOpen() || appearanceEdit.applying() || appearanceEdit.finishPending()
+        || lifecycleHidden || services.suspended())
         return;
     if (finishDialog || annotationErrorDialog || settingsWriteErrorDialog)
         return;

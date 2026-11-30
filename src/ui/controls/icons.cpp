@@ -1065,6 +1065,7 @@ QIcon controlIcon(ControlIcon icon, QColor color, bool sideButtons)
             && (icon < ControlIcon::SearchChapter || icon > ControlIcon::SearchAfter)
             && (icon < ControlIcon::ClockCountdown || icon > ControlIcon::TextTSlash)
             && (icon < ControlIcon::Rows || icon > ControlIcon::Export)
+            && (icon < ControlIcon::WifiNone || icon > ControlIcon::WifiPulseOuter)
             && (icon < ControlIcon::KeyboardShift || icon > ControlIcon::KeyboardReturn)
             && (icon < ControlIcon::SpreadHorizontal || icon > ControlIcon::Diamond)))
         return {};

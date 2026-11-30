@@ -29,6 +29,7 @@ struct ToolbarComposition
     ui::Panel *panel = nullptr;
     QLayout *rows = nullptr;
     QWidget *exitAction = nullptr;
+    QWidget *exitApplication = nullptr;
     QPushButton *settings = nullptr, *bookmarks = nullptr, *annotate = nullptr;
     QLabel *clock = nullptr, *session = nullptr;
     ui::BatteryIndicator *battery = nullptr;
@@ -226,6 +227,7 @@ private:
     ui::Panel *toolbar;
     QLayout *toolbarRows;
     QWidget *exitAction, *rules, *settings, *bookmarks, *annotate, *upperEdge, *lowerEdge;
+    QWidget *exitApplication;
     MenuProgressStrip *progressStrip;
     // Paper beside Zen mode's bottom group while Chapters or Bookmarks fills
     // the screen above it.

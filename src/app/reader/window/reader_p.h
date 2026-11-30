@@ -480,12 +480,14 @@ private:
     void showKosyncOpening();
     void hideKosyncOpening();
     void kosyncStatus(const QString &message);
+    void updateBackgroundKosyncStatus();
     // Declared before the client, which uses it until destroyed.
     std::unique_ptr<QNetworkAccessManager> kosyncHttp;
     std::unique_ptr<kosync::Client> kosyncClient;
     // Destroy the attempt owner before its borrowed client and HTTP transport.
     std::unique_ptr<kosync::SyncCoordinator> syncCoordinator;
     KosyncPage *kosyncPage = nullptr;
+    QLabel *backgroundKosyncStatus = nullptr;
     QTimer kosyncOpeningGrace;
     ReadingTimer kosyncIntervalClock;
     std::function<void(bool)> kosyncPresentationReady;

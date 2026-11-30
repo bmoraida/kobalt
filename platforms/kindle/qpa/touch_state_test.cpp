@@ -82,5 +82,25 @@ int main()
     check(!gate.deliver(true) && !gate.deliver(false), "Sleeping tap was delivered");
     gate.setBlocked(false, false);
     check(gate.deliver(true), "Completed sleeping tap blocked the next awake contact");
+
+    kindle::TouchState legacy;
+    legacy.tracking(1);
+    legacy.position(true, 100);
+    check(!legacy.frameReady(), "A single axis was accepted as a legacy touch position");
+    legacy.frameSent(false);
+    check(!legacy.sentDown, "A suppressed legacy contact was recorded as a press");
+    legacy.position(false, 200);
+    check(legacy.hasPosition(), "The legacy slot did not learn both coordinates");
+    check(!legacy.frameReady(), "A legacy touch resumed partway through a suppressed gesture");
+    legacy.tracking(-1);
+    legacy.frameSent(false);
+    legacy.tracking(2);
+    check(legacy.frameReady() && legacy.x == 100 && legacy.y == 200,
+          "A reused legacy slot lost its observed coordinates");
+    legacy.invalidatePositions();
+    legacy.position(false, 300);
+    check(!legacy.hasPosition(), "Legacy recovery accepted a stale coordinate");
+    legacy.position(true, 400);
+    check(legacy.hasPosition(), "Legacy recovery failed to learn fresh coordinates");
     return 0;
 }

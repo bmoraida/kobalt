@@ -103,6 +103,15 @@ Device::Device(Properties::Commands commands, QObject *parent)
     poll.setInterval(15000);
     connect(&poll, &QTimer::timeout, this, &Device::refresh);
     poll.start();
+    wakeWifiPoll.setInterval(750);
+    connect(&wakeWifiPoll, &QTimer::timeout, this, [this] {
+        if (state_.sleeping || (!state_.wifi.enabled && !reading) || state_.wifi.connected
+            || wakeWifiElapsed.hasExpired(9000)) {
+            wakeWifiPoll.stop();
+            return;
+        }
+        refresh();
+    });
     QTimer::singleShot(0, this, &Device::refresh);
 }
 
@@ -153,6 +162,7 @@ void Device::refresh()
     reading = true;
     sample.clear();
     const auto revision = lightRevision;
+    const auto sampledPowerRevision = powerRevision;
     const QList<Property> requested{ { powerd, "battLevel" },
                                      { powerd, "isCharging" },
                                      { powerd, "flMaxIntensity" },
@@ -163,7 +173,7 @@ void Device::refresh()
                                      { "com.lab126.wifid", "signalStrength", false },
                                      { "com.lab126.btfd", "BTstate" },
                                      { powerd, "state", false } };
-    auto publish = [this, revision] {
+    auto publish = [this, revision, sampledPowerRevision] {
         const auto previous = state_;
         state_ = decode(sample);
         // Battery replies are published as they arrive. The rest of this
@@ -171,6 +181,8 @@ void Device::refresh()
         state_.battery = previous.battery;
         if (lifecycle)
             state_.sleeping = previous.sleeping;
+        if (state_.sleeping || sampledPowerRevision != powerRevision)
+            state_.wifi = previous.wifi;
         if (revision != lightRevision) {
             state_.brightness = previous.brightness;
             state_.maximumBrightness = previous.maximumBrightness;
@@ -329,6 +341,7 @@ void Device::stop()
 {
     stopped = true;
     poll.stop();
+    wakeWifiPoll.stop();
     bridgeDeadline.stop();
     bridge.disconnect(this);
     if (bridge.state() != QProcess::NotRunning) {
@@ -416,8 +429,19 @@ void Device::setSleeping(bool sleeping)
         sleepFrameReported = false;
         if (sleeping)
             sleepClock.start();
-        else
+        else {
             sleepClock.invalidate();
+            // wifid can reconnect after the panel has already woken.
+            if (state_.wifi.connected) {
+                state_.wifi.connected = false;
+                state_.wifi.strength = -1;
+                emit wifiChanged();
+                if (!guard)
+                    return;
+            }
+            wakeWifiElapsed.start();
+            wakeWifiPoll.start();
+        }
         emit sleepingChanged(sleeping);
         if (!guard)
             return;

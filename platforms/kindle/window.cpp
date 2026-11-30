@@ -62,6 +62,11 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
               [this, device = device, exports = paths.directory + QStringLiteral("/exports")] {
                   auto services = readerServices(
                           device, wallpapers ? wallpapers->directories() : QStringList());
+                  services.exitApplication = [this] { close(); };
+                  services.animateWifiSearch = true;
+                  services.waitForWifiOnWake = true;
+                  services.showBackgroundSyncStatus = true;
+                  services.kosyncSleepWake = true;
                   if (bottomBand > 0)
                       services.safeArea = [band = bottomBand](QSize) {
                           return SafeArea{ 0, band, 0 };
