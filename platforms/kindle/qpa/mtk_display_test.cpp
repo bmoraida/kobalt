@@ -236,24 +236,5 @@ int main(int argc, char **argv)
     check(makeUpdate(area, true, 1, 1, false, true).waveform == 14
                   && makeUpdate(area, false, 1, 1, false, true).waveform == 257,
           "Color waveform policy changed");
-    check(alignEpdcDamage(QRect(9, 2, 4, 5), 1072) == QRect(8, 2, 8, 5),
-          "PW3 damage alignment failed");
-    auto epdc = makeEpdcUpdate(area, false, 103);
-    check(epdc.hist_bw_waveform_mode == 1 && epdc.hist_gray_waveform_mode == 3 && epdc.temp == 4096,
-          "PW3 update ABI fields changed");
-    calls = 0;
-    result = submitUpdate(
-            epdc,
-            [&](unsigned long code, void *payload) {
-                if (++calls == 1) {
-                    check(code == epdcSendUpdate && payload == &epdc, "Wrong PW3 ioctl");
-                    return 0;
-                }
-                check(code == waitComplete && static_cast<Completion *>(payload)->marker == 103,
-                      "Wrong PW3 completion marker");
-                return 1;
-            },
-            [] { return 0; });
-    check(result.ok && calls == 2, "PW3 completion rejected");
     std::puts("Kindle MTK ABI, damage bounds, stride, inversion and swipe guards passed.");
 }

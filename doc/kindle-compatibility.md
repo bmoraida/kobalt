@@ -1,6 +1,6 @@
 # Kindle compatibility
 
-The [experimental package](kindle-install.md) accepts the standard PW5, PW4 and the 2019 and 2022 Basic. The integration also selects PW3's distinct i.MX6 update ABI and the first Colorsoft's RGB framebuffer; these ports require fresh package and hardware validation on the current upstream base. PW3 requires a separate softfp SDK. Earlier versions were tested on a physical PW5. The launcher checks the model code before stopping stock services, and the QPA checks that the framebuffer matches the selected driver. The oldest Kindles are outside this work.
+The [experimental package](kindle-install.md) accepts the standard PW5, PW4 and the 2019 and 2022 Basic. The integration also supports the first Colorsoft's RGB framebuffer. Colorsoft support remains experimental. Earlier versions were tested on a physical PW5. The launcher checks the model code before stopping stock services, and the QPA checks that the framebuffer matches the selected driver. The oldest Kindles are outside this work.
 
 ## Comparison with KOReader
 

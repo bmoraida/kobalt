@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $# -gt 1 ]]; then echo "Usage: bash platforms/kindle/build.sh [pw5|pw3|colorsoft]" >&2; exit 2; fi
+if [[ $# -gt 1 ]]; then echo "Usage: bash platforms/kindle/build.sh [pw5|colorsoft]" >&2; exit 2; fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/platforms/kindle/target.sh"
 kindle_target "${1:-pw5}"
 image=${KOBALT_KINDLE_SDK_IMAGE:-$sdk_image}
-[[ -n "$image" ]] || { echo 'PW3 requires a prepared kobuild softfp SDK; set KOBALT_KINDLE_PW3_SDK_IMAGE to its immutable image reference.' >&2; exit 1; }
 export DOCKER_CONFIG=${DOCKER_CONFIG:-"$root/build/$fixture/docker-config"}
 mkdir -p "$DOCKER_CONFIG"
 jobs=${JOBS:-2}

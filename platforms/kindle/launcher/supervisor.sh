@@ -124,8 +124,7 @@ restore_screensaver()
 
 release_overlays()
 {
-    # PW3's live framework-service connection cannot safely poll blanket.
-    # Keep overlay ownership here and use short-lived stock clients instead.
+    # Release stock overlays with bounded stock clients before launching the QPA.
     release_deadline=$(( $(date +%s) + 5 ))
     release_attempts=0
     release_splash_requested=no

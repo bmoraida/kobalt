@@ -19,18 +19,6 @@ kindle_target() {
             loader_sha=8b36a28d91b6fdb20849869b13befeb0cf1024001c1a4e439189bd73dddf8b4b
             libc_sha=8357e99917260277a1c137383a4edbdc5bcb4318464cb1f5a2096533aff3b2d9
             ;;
-        pw3)
-            preset=kindle-pw3; output=kindle-pw3; fixture=kindle-pw3-sdk
-            sdk_image=${KOBALT_KINDLE_PW3_SDK_IMAGE:-}
-            abi=soft-float; interpreter=/lib/ld-linux.so.3; qemu_cpu=cortex-a9
-            firmware=update_kindle_all_new_paperwhite_5.13.5.bin
-            firmware_sha=943796120a94f96743f9c34d59b9727a21c91a15e61ef91f9b23159c6d045775
-            firmware_size=253013186
-            firmware_release=030-juno_1305_muscat_wario-371675
-            runtime_glibc=2.20; runtime_loader=lib/ld-2.20.so; runtime_libc=lib/libc-2.20.so
-            loader_sha=117de64bdc41e8371b420dae74a821aa3d9e9d02dfcc3f27c76cb948073cece1
-            libc_sha=1338645be2267bff9061746d1a477cc6e036b272d230c199725e392d9300748d
-            ;;
         colorsoft)
             # Same hard-float kindlehf SDK and loader as PW5; separate output,
             # package and Colorsoft firmware fixture. See doc/building.md.
@@ -45,6 +33,6 @@ kindle_target() {
             loader_sha=a089ca56fba8e33fb8d87b791ac9f81c9065d0ae9d9d0ffb899037f7ed284701
             libc_sha=5a34d04c0392bf6b69b361ffab68b8c2a064b444a4c6c58891a3607bd4593431
             ;;
-        *) echo "Unknown Kindle target: $target (choose pw5, pw3 or colorsoft)" >&2; return 2 ;;
+        *) echo "Unknown Kindle target: $target (choose pw5 or colorsoft)" >&2; return 2 ;;
     esac
 }

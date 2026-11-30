@@ -22,14 +22,6 @@
       }
     },
     {
-      "name": "kindle-pw3",
-      "inherits": "kindle",
-      "binaryDir": "${sourceDir}/../../build/kindle-pw3",
-      "cacheVariables": {
-        "CMAKE_INSTALL_PREFIX": "${sourceDir}/../../build/kindle-pw3/package/kobalt"
-      }
-    },
-    {
       "name": "kindle-colorsoft",
       "inherits": "kindle",
       "binaryDir": "${sourceDir}/../../build/kindle-colorsoft",
@@ -47,11 +39,6 @@
     {
       "name": "kindle-native",
       "configurePreset": "kindle-native",
-      "jobs": 2
-    },
-    {
-      "name": "kindle-pw3",
-      "configurePreset": "kindle-pw3",
       "jobs": 2
     },
     {

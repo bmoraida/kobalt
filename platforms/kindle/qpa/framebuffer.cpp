@@ -188,30 +188,6 @@ RexUpdate makeRexUpdate(const QRect &area, bool full, uint32_t marker)
     return update;
 }
 
-QRect alignEpdcDamage(const QRect &area, int screenWidth)
-{
-    if (area.isEmpty())
-        return {};
-    const int left = area.left() & ~7;
-    const int right = qMin(screenWidth, (area.right() + 8) & ~7);
-    return QRect(left, area.top(), right - left, area.height());
-}
-
-EpdcUpdate makeEpdcUpdate(const QRect &area, bool full, uint32_t marker)
-{
-    EpdcUpdate update{};
-    update.region = { uint32_t(area.top()), uint32_t(area.left()), uint32_t(area.width()),
-                      uint32_t(area.height()) };
-    update.waveform_mode = full ? 2 : 0x101; // GC16 or AUTO
-    update.update_mode = full ? 1 : 0;
-    update.update_marker = marker;
-    update.hist_bw_waveform_mode = 1; // DU for AUTO's black/white histogram
-    update.hist_gray_waveform_mode = 3; // GC16_FAST for AUTO's gray histogram
-    update.temp = 0x1000; // TEMP_USE_AMBIENT
-    update.flags = 0;
-    return update;
-}
-
 Display::Display() = default;
 
 namespace {
@@ -257,16 +233,6 @@ RefreshResult submitUpdate(RexUpdate &update, const std::function<int(unsigned l
                   clock);
 }
 
-RefreshResult submitUpdate(EpdcUpdate &update,
-                           const std::function<int(unsigned long, void *)> &call,
-                           const std::function<qint64()> &clock)
-{
-    const Rect region{ update.region.top, update.region.left, update.region.width,
-                       update.region.height };
-    return submit(epdcSendUpdate, &update, update.update_marker, region, update.update_mode, 0, 0,
-                  call, clock);
-}
-
 Display::~Display()
 {
 #ifdef __linux__
@@ -282,14 +248,13 @@ bool Display::open(const QByteArray &profile)
 #ifdef __linux__
     if (fd >= 0)
         return mapping != nullptr;
-    epdc_ = profile == "epdc300";
     rex_ = profile == "rex167" || profile == "rex300";
-    if (!rex_ && !epdc_ && !profile.isEmpty() && profile != "mtk300" && profile != "color300") {
+    if (!rex_ && !profile.isEmpty() && profile != "mtk300" && profile != "color300") {
         error_ = QStringLiteral("Unknown Kindle display profile");
         return false;
     }
     dpi_ = profile == "rex167" ? 167 : 300;
-    const char *controller = (rex_ || epdc_) ? "mxc_epdc_fb" : "hwtcon_v2";
+    const char *controller = rex_ ? "mxc_epdc_fb" : "hwtcon_v2";
     if (!reportBlocking("kindle-framebuffer-open")) {
         error_ = QStringLiteral("Kindle host main-thread guard is unavailable");
         return false;
@@ -347,7 +312,7 @@ bool Display::open(const QByteArray &profile)
     // controller name alone does not prove that swipe waveforms are available.
     QFile pathFile(QStringLiteral("/sys/module/hwtcon_v2/parameters/waveform_path"));
     QFile nameFile(QStringLiteral("/proc/eink/waveform/human_version"));
-    if (!rex_ && !epdc_ && !isColor() && pathFile.open(QIODevice::ReadOnly)
+    if (!rex_ && !isColor() && pathFile.open(QIODevice::ReadOnly)
         && nameFile.open(QIODevice::ReadOnly)) {
         const auto path = pathFile.read(4096).trimmed();
         const auto loadedName = nameFile.read(256).trimmed();
@@ -373,8 +338,6 @@ RefreshResult Display::present(const RefreshFrame &frame)
         return { false, true, QStringLiteral("Kindle host main-thread guard is unavailable") };
     auto area = frame.full ? frame.pixels.rect()
                            : frame.damage.boundingRect().intersected(frame.pixels.rect());
-    if (epdc_)
-        area = alignEpdcDamage(area, layout_.width);
     if (!copyPixels(mapping, layout_, frame.pixels, area))
         return { false, true, QStringLiteral("Invalid framebuffer snapshot or damage") };
     if (!++marker)
@@ -385,10 +348,6 @@ RefreshResult Display::present(const RefreshFrame &frame)
         return ::ioctl(fd, request, data);
     };
     const auto clock = [&elapsed] { return elapsed.elapsed(); };
-    if (epdc_) {
-        auto update = makeEpdcUpdate(area, frame.full, marker);
-        return submitUpdate(update, call, clock);
-    }
     if (rex_) {
         auto update = makeRexUpdate(area, frame.full, marker);
         return submitUpdate(update, call, clock);
