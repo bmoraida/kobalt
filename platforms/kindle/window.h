@@ -17,7 +17,6 @@ class WidgetCanvas;
 namespace kobalt::kindle {
 class Device;
 class FolderBrowser;
-class Updater;
 class SleepWallpapers;
 
 class Window final : public QWidget
@@ -37,9 +36,6 @@ public:
     bool idle() const { return controller.idle(); }
 
     bool deviceFailed() const { return deviceFailure; }
-
-    // The user chose to update; the supervisor acts on the exit status.
-    bool updateRequested() const;
 
     bool libraryContains(const QString &path) const;
     void setPreview(bool enabled);
@@ -66,10 +62,6 @@ private:
     QNetworkAccessManager catalogNetwork;
     opds::Browser *catalog = nullptr;
     bool catalogFolderPending = false;
-    Updater *updater = nullptr;
-    static constexpr int maxQuietUpdateChecks = 3;
-    bool quietUpdateCheck = false, updateChecking = false;
-    int quietUpdateChecks = 0;
     int bottomBand = 0;
     standalone::ReaderController controller;
     library::Store store;

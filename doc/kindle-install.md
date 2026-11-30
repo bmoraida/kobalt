@@ -2,7 +2,7 @@
 
 This is an experimental reader for jailbroken Kindles. Keep a backup of your books and Kobalt profile. This ZIP does not install a jailbreak, launcher or firmware update.
 
-The launcher accepts these models. Earlier Kobalt builds were tested on a physical standard Paperwhite 5. The other models are experimental and need physical testing.
+The launcher accepts these models. Earlier Kobalt builds were tested on a physical standard Paperwhite 5. The Colorsoft preview also has a hardware report, as noted below. Kindle support is experimental.
 
 | Model | Firmware target | Display adapter |
 | --- | --- | --- |
@@ -11,13 +11,13 @@ The launcher accepts these models. Earlier Kobalt builds were tested on a physic
 | Paperwhite 4 (10th generation) | 5.18.1.1.1 | Rex |
 | Kindle Basic (2019) | 5.18.1.1.1 | Rex |
 | Paperwhite 3 (7th generation), separate softfp package | 5.13.5 | i.MX6 |
-| Colorsoft (first generation), separate Colorsoft package | 5.20.1 | MediaTek RGB |
+| Colorsoft (first generation), separate Colorsoft package | 5.20.1 (emulated), 5.20.2 (reported working on hardware with Vera) | MediaTek RGB |
 
-Install on a listed model and firmware only. Rex models use ordinary page turns and have no warm light.
+Use the package for a listed model. Firmware versions in the table record test coverage. The launcher checks model and runtime compatibility at startup. Rex models use ordinary page turns and have no warm light.
 
 The Colorsoft model check covers the first-generation Signature Edition (2024) and standard and Kids models (2025). The 2026 Colorsoft releases and Kindle Scribe Colorsoft are outside the launcher allowlist. See [Amazon's device identification guide](https://digprjsurvey.amazon.com/csad/help/node/Tnx3eeuXDtZL0Q91ms).
 
-The PW3 and Colorsoft ports need fresh package and physical checks after integration with the current reader. Use the matching target's package; the default hard-float package cannot run on PW3 softfp firmware.
+Use the matching target's package. PW3 softfp firmware requires its own build. New firmware can change the userspace ABI, framebuffer format, or stock input and power services, so a passing check on one version does not establish compatibility for future versions.
 
 ## Before installation
 
@@ -50,7 +50,11 @@ For a first test, check taps, page turns, a full refresh after closing a menu, b
 
 ## Update, roll back or remove
 
-The personal Colorsoft package uses KPM. When installed from a KPM repository, choose **Check for updates** from the Kobalt Library and accept **Update and restart**. Kobalt closes, then the launcher runs KPM and starts the installed reader. If Kobalt cannot open, exit to Kindle Home and run `/var/local/kmc/bin/kpm -y install kobalt` over SSH to install from the configured feed. The [personal feed](https://git.bjcm.cloud/brenton/kobalt-kpm/raw/branch/main/manifest.v2.json) lists its available builds.
+The personal Colorsoft package uses KPM. Exit Kobalt to Kindle Home and run
+`;kpm update`, then `;kpm upgrade` in the Home search bar. The upgrade
+command checks all installed KPM packages. To update only Kobalt, use
+`;kpm install kobalt` after refreshing the index. See the
+[GitHub KPM feed](https://github.com/bmoraida/kobalt-kpm) for one-time setup.
 
 Exit Kobalt and wait for Kindle Home first. Back up the entire `kobalt` folder, especially `kobalt/data`, before an update. Copy the new package over the old runtime and preserve `kobalt/data`. If you launch from the Kindle Library, also update `documents/Kobalt.sh`. The ZIP contains no profile and should not replace it. Keep the ZIP and build manifest together so you can identify the installed version.
 

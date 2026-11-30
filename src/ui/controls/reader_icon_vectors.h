@@ -1,5 +1,43 @@
 // Filled outlines from the checked Phosphor SVGs.
 // Each shape is a filled outline on a 256 unit canvas.
+enum class WifiSegment { All, Dot, Inner, Middle, Outer };
+
+static void wifiHighGeometry(QPainterPath &path, WifiSegment segment = WifiSegment::All)
+{
+    path.setFillRule(Qt::WindingFill);
+    if (segment == WifiSegment::All || segment == WifiSegment::Dot) {
+        path.moveTo(140, 204);
+        path.arcTo(QRectF(116, 192, 24, 24), 0, -270);
+        path.arcTo(QRectF(116, 192, 24, 24), 90, -90);
+        path.closeSubpath();
+    }
+    if (segment == WifiSegment::All || segment == WifiSegment::Outer) {
+        path.moveTo(237.08, 87);
+        path.arcTo(QRectF(-44, 47.9870429779, 344, 344), 50.6403588311, 78.7192823377);
+        path.arcTo(QRectF(15.9962118344, 85.1812118344, 16.0075763312, 16.0075763312), 129.397697293, 180);
+        path.arcTo(QRectF(-28, 63.9968361518, 312, 312), 129.353455061, -78.7069101218);
+        path.arcTo(QRectF(223.996211834, 85.1812118344, 16.0075763312, 16.0075763312), -129.397697293, 180);
+        path.closeSubpath();
+    }
+    if (segment == WifiSegment::All || segment == WifiSegment::Middle) {
+        path.moveTo(205, 122.77);
+        path.arcTo(QRectF(4.03, 95.9894378712, 248, 248), 51.6308439014, 76.7383121973);
+        path.arcTo(QRectF(48.0291375465, 121.039137546, 16.001724907, 16.001724907), 128.40257732, 180);
+        path.arcTo(QRectF(20.03, 111.991633782, 216, 216), 128.363481148, -76.7269622961);
+        path.arcTo(QRectF(192.030140141, 121.041211682, 16, 16), -128.408754521, 90.0123544026);
+        path.arcTo(QRectF(192.031211682, 121.039859859, 16, 16), -38.4087545213, 90.0123544026);
+        path.closeSubpath();
+    }
+    if (segment == WifiSegment::All || segment == WifiSegment::Inner) {
+        path.moveTo(172.74, 158.53);
+        path.arcTo(QRectF(51.98, 143.999252271, 152.1, 152.1), 53.991682053, 72.016635894);
+        path.arcTo(QRectF(80.0271879942, 156.997187994, 16.0056240116, 16.0056240116), 126.053692069, 180);
+        path.arcTo(QRectF(68.03, 159.994384592, 120, 120), 126.027016959, -72.0540339174);
+        path.arcTo(QRectF(160.027187994, 156.997187994, 16.0056240116, 16.0056240116), -126.053692069, 180);
+        path.closeSubpath();
+    }
+}
+
 static bool phosphorGeometry(const QString &name, QPainterPath &path) {
     if (name == QStringLiteral("gauge")) {
         path.setFillRule(Qt::WindingFill);
@@ -767,30 +805,7 @@ static bool phosphorGeometry(const QString &name, QPainterPath &path) {
         return true;
     }
     if (name == QStringLiteral("wifi-high")) {
-        path.setFillRule(Qt::WindingFill);
-        path.moveTo(140, 204);
-        path.arcTo(QRectF(116, 192, 24, 24), 0, -270);
-        path.arcTo(QRectF(116, 192, 24, 24), 90, -90);
-        path.closeSubpath();
-        path.moveTo(237.08, 87);
-        path.arcTo(QRectF(-44, 47.9870429779, 344, 344), 50.6403588311, 78.7192823377);
-        path.arcTo(QRectF(15.9962118344, 85.1812118344, 16.0075763312, 16.0075763312), 129.397697293, 180);
-        path.arcTo(QRectF(-28, 63.9968361518, 312, 312), 129.353455061, -78.7069101218);
-        path.arcTo(QRectF(223.996211834, 85.1812118344, 16.0075763312, 16.0075763312), -129.397697293, 180);
-        path.closeSubpath();
-        path.moveTo(205, 122.77);
-        path.arcTo(QRectF(4.03, 95.9894378712, 248, 248), 51.6308439014, 76.7383121973);
-        path.arcTo(QRectF(48.0291375465, 121.039137546, 16.001724907, 16.001724907), 128.40257732, 180);
-        path.arcTo(QRectF(20.03, 111.991633782, 216, 216), 128.363481148, -76.7269622961);
-        path.arcTo(QRectF(192.030140141, 121.041211682, 16, 16), -128.408754521, 90.0123544026);
-        path.arcTo(QRectF(192.031211682, 121.039859859, 16, 16), -38.4087545213, 90.0123544026);
-        path.closeSubpath();
-        path.moveTo(172.74, 158.53);
-        path.arcTo(QRectF(51.98, 143.999252271, 152.1, 152.1), 53.991682053, 72.016635894);
-        path.arcTo(QRectF(80.0271879942, 156.997187994, 16.0056240116, 16.0056240116), 126.053692069, 180);
-        path.arcTo(QRectF(68.03, 159.994384592, 120, 120), 126.027016959, -72.0540339174);
-        path.arcTo(QRectF(160.027187994, 156.997187994, 16.0056240116, 16.0056240116), -126.053692069, 180);
-        path.closeSubpath();
+        wifiHighGeometry(path);
         return true;
     }
     if (name == QStringLiteral("wifi-medium")) {

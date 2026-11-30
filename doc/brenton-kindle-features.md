@@ -2,7 +2,7 @@
 
 This branch builds on Nico Verbruggen's Kobalt beta.11. The Kindle targets
 share the upstream reader and Library. The personal Colorsoft build is
-distributed through the [KPM feed](https://git.bjcm.cloud/brenton/kobalt-kpm).
+distributed through the [KPM feed](https://github.com/bmoraida/kobalt-kpm).
 See [Building](building.md#kindle) for SDKs and targets.
 
 | Feature | Personal additions |
@@ -13,7 +13,7 @@ See [Building](building.md#kindle) for SDKs and targets.
 | Sleep wallpapers | Choose a wallpaper folder in the Kindle Library. The upstream sleep editor uses those pictures, and the Library can show a random picture on sleep. |
 | Kindle reading fonts | Offer the stock reader's font families from device storage. |
 | About | Identify the personal release as an unofficial Kindle build in the Library and reader settings. |
-| KPM updates | Check the configured feed from the Library and restart through the Kindle supervisor after installation. See [Kindle updates](kindle-install.md#update-roll-back-or-remove). |
+| KPM updates | Find update instructions in the Kobalt Library and run KPM from Kindle Home. See [Kindle updates](kindle-install.md#update-roll-back-or-remove). |
 
 PW3 softfp support, Colorsoft RGBX and BGRX support, package formats, and
 Kindle Home recovery are platform changes. They can form a shared Kindle

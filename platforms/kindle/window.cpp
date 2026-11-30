@@ -3,7 +3,6 @@
 #include "services.h"
 #include "device.h"
 #include "folder_browser.h"
-#include "updater.h"
 #include "sleep_wallpapers.h"
 #include "pointer_cancellation.h"
 #include "qpa/sleep_frame.h"
@@ -198,56 +197,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                                              account.password);
     };
     libraryView->editorKeyboard = readerServices(device).keyboard;
-    // Check for updates: the supervisor installs the newer package after Kobalt has exited.
-    updater = new Updater(qEnvironmentVariable("KOBALT_KINDLE_HOME"),
-                          qEnvironmentVariable("KOBALT_KINDLE_RUN_DIR"), &catalogNetwork, this);
-    if (updater->available())
-        libraryView->checkForUpdates = [this] {
-            if (!device->state().wifi.enabled) {
-                start->library()->showNotice(strings::get("update.title"),
-                                             strings::get("update.wifi_off"));
-                return;
-            }
-            start->library()->showNotice(strings::get("update.title"),
-                                         strings::get("update.checking"));
-            // This replaces a quiet check that is still running.
-            quietUpdateCheck = false;
-            updateChecking = true;
-            updater->check();
-        };
-    connect(updater, &Updater::upToDate, this, [this] {
-        updateChecking = false;
-        start->library()->setUpdateAvailable(false);
-        if (!std::exchange(quietUpdateCheck, false))
-            start->library()->showNotice(strings::get("update.title"),
-                                         strings::get("update.up_to_date"));
-    });
-    connect(updater, &Updater::failed, this, [this](const QString &message) {
-        updateChecking = false;
-        if (!std::exchange(quietUpdateCheck, false))
-            start->library()->showNotice(strings::get("update.title"), message);
-    });
-    connect(updater, &Updater::found, this, [this](const QString &description) {
-        updateChecking = false;
-        start->library()->setUpdateAvailable(true);
-        // A quiet check only marks the menu; the entry there offers the update.
-        if (std::exchange(quietUpdateCheck, false))
-            return;
-        start->library()->showChoice(
-                strings::get("update.title"), strings::get("update.found").arg(description),
-                strings::get("update.install"), [this] {
-                    // The supervisor installs the update after this exit and starts
-                    // Kobalt again. This notice stays on the panel meanwhile, so
-                    // leave time for it to be drawn.
-                    if (updater->start()) {
-                        start->library()->showNotice(strings::get("update.title"),
-                                                     strings::get("update.installing"));
-                        QTimer::singleShot(1500, this, [this] { close(); });
-                    } else
-                        start->library()->showNotice(strings::get("update.title"),
-                                                     strings::get("update.not_started"));
-                });
-    });
+    libraryView->showUpdateInstructions = [this] {
+        start->library()->showNotice(strings::get("update.title"),
+                                     strings::get("update.kpm_instructions"));
+    };
     // The header switch is the stock airplane mode, as in the reader's System settings.
     // Delete book: the file goes, on a worker; saved reading data stays. Only
     // a file inside Kindle storage that the Library lists is deleted.
@@ -297,29 +250,13 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             return;
         }
         const auto &wifi = device->state().wifi;
-        start->library()->setWifi(wifi.enabled, wifi.connected, wifi.strength);
+        start->library()->setWifi(wifi.enabled, wifi.connected, wifi.strength,
+                                  !device->state().sleeping);
     };
     connect(device.get(), &Device::wifiChanged, this, showWifi);
+    connect(device.get(), &Device::sleepingChanged, this, showWifi);
     connect(&controller, &standalone::ReaderController::closed, this, showWifi);
     showWifi();
-    // Look for a newer build by itself while the Library shows and Wi-Fi is
-    // already connected. It never turns Wi-Fi on, and a check that reached a
-    // repository is not repeated until Kobalt starts again.
-    const auto quietCheck = [this] {
-        const auto &wifi = device->state().wifi;
-        if (!updater->available() || !controller.idle() || !wifi.enabled || !wifi.connected
-            || updateChecking || quietUpdateChecks >= maxQuietUpdateChecks)
-            return;
-        ++quietUpdateChecks;
-        quietUpdateCheck = updateChecking = true;
-        updater->check();
-    };
-    connect(updater, &Updater::upToDate, this,
-            [this] { quietUpdateChecks = maxQuietUpdateChecks; });
-    connect(updater, &Updater::found, this, [this] { quietUpdateChecks = maxQuietUpdateChecks; });
-    connect(device.get(), &Device::wifiChanged, this, quietCheck);
-    connect(&controller, &standalone::ReaderController::closed, this, quietCheck);
-    QTimer::singleShot(0, this, quietCheck);
     libraryView->openCatalog = [this, editCatalogAccount] {
         // Without an account the catalog starts at its account screen.
         if (!catalog->account().url.isValid()) {
@@ -498,11 +435,6 @@ void Window::simulateBattery(int percent, bool charging)
     device->simulateBattery(percent, charging);
 }
 #endif
-bool Window::updateRequested() const
-{
-    return updater && updater->requested();
-}
-
 QImage Window::librarySleepFrame() const
 {
     if (wallpapers && !wallpapers->image().isNull())

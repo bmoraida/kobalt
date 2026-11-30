@@ -605,6 +605,12 @@ Geometry geometry(ControlIcon icon, bool sideButtons)
         result.canvas = 256;
         result.filled = true;
         phosphorGeometry(QString::fromLatin1(names[int(icon) - int(ControlIcon::WifiNone)]), path);
+    } else if (icon >= ControlIcon::WifiPulseInner && icon <= ControlIcon::WifiPulseOuter) {
+        result.canvas = 256;
+        result.filled = true;
+        constexpr WifiSegment segments[] = { WifiSegment::Inner, WifiSegment::Middle,
+                                             WifiSegment::Outer };
+        wifiHighGeometry(path, segments[int(icon) - int(ControlIcon::WifiPulseInner)]);
     } else if (icon == ControlIcon::Sync) {
         result.canvas = 24;
         result.stroke = 1.5;
@@ -876,15 +882,19 @@ void paintGeometry(QPainter &painter, const Geometry &shape, ControlIcon glyph, 
         painter.translate(side / 2, side / 2);
         painter.scale(factor, factor);
         painter.translate(-bounds.center());
-    } else if (shape.canvas == 256
-               && (glyph < ControlIcon::WifiNone || glyph > ControlIcon::WifiMedium)) {
+    } else if (shape.canvas == 256) {
         // Phosphor artwork can sit off-center in its canvas: the moon is high
         // and to the right, the open book low. Keep the asset's size and
         // center its visible ink, so icons line up with their text. Partial
         // Wi-Fi bars keep the full signal's baseline.
         painter.translate(side / 2, side / 2);
         painter.scale(side / shape.canvas, side / shape.canvas);
-        painter.translate(-shape.inkBounds().center());
+        const bool partialWifi =
+                (glyph >= ControlIcon::WifiNone && glyph <= ControlIcon::WifiMedium)
+                || (glyph >= ControlIcon::WifiPulseInner && glyph <= ControlIcon::WifiPulseOuter);
+        const auto anchor = partialWifi ? geometry(ControlIcon::WifiHigh, false).inkBounds()
+                                        : shape.inkBounds();
+        painter.translate(-anchor.center());
     } else
         painter.scale(side / shape.canvas, side / shape.canvas);
     painter.setPen(shape.filled ? QPen(Qt::NoPen)

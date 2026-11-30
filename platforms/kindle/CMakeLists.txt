@@ -44,10 +44,6 @@ if(NOT KOBALT_BUILD_NUMBER)
     include("${KOBALT_ROOT}/platforms/source-info.cmake")
     kobalt_build_number("${KOBALT_ROOT}" KOBALT_BUILD_NUMBER)
 endif()
-include("${CMAKE_CURRENT_SOURCE_DIR}/kpm-version.cmake")
-kobalt_kindle_kpm_version("${KOBALT_VERSION}" "${KOBALT_BUILD_NUMBER}")
-set_source_files_properties(updater.cpp PROPERTIES COMPILE_DEFINITIONS
-    "KOBALT_KINDLE_VERSION_MAJOR=${version_major};KOBALT_KINDLE_VERSION_MINOR=${version_minor};KOBALT_KINDLE_VERSION_PATCH=${version_patch}")
 set_source_files_properties("${source}/app/about/about_page.cpp" PROPERTIES
     COMPILE_DEFINITIONS KOBALT_UNOFFICIAL_KINDLE_BUILD)
 configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
@@ -58,7 +54,7 @@ list(FILTER shared EXCLUDE REGEX "/src/scenario/")
 list(FILTER shared EXCLUDE REGEX "/src/engine/blaze/")
 file(GLOB_RECURSE engine_adapter CONFIGURE_DEPENDS "${source}/engine/blaze/adapter/*.cpp" "${source}/engine/blaze/adapter/*.h")
 list(APPEND shared ${engine_adapter})
-set(adapters updater.cpp updater.h sleep_wallpapers.cpp sleep_wallpapers.h folder_browser.cpp folder_browser.h folder_picker_checks.cpp folder_picker_checks.h main.cpp window.cpp window.h services.cpp services.h display.cpp device.cpp device.h properties.cpp properties.h
+set(adapters sleep_wallpapers.cpp sleep_wallpapers.h folder_browser.cpp folder_browser.h folder_picker_checks.cpp folder_picker_checks.h main.cpp window.cpp window.h services.cpp services.h display.cpp device.cpp device.h properties.cpp properties.h
     ../standalone/native_image.cpp ../standalone/library_sleep_frame.cpp ../standalone/reader.cpp ../standalone/reader.h
     ../standalone/start_screen.cpp ../standalone/start_screen.h)
 list(TRANSFORM adapters PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
@@ -127,10 +123,6 @@ else()
     target_compile_definitions(kobalt-device-info PRIVATE KOBALT_KINDLE_NATIVE_TESTING)
     include(CTest)
     if(BUILD_TESTING)
-        add_executable(kindle-updater updater_test.cpp updater.cpp updater.h)
-        target_include_directories(kindle-updater PRIVATE "${source}" "${CMAKE_CURRENT_BINARY_DIR}")
-        target_link_libraries(kindle-updater PRIVATE Qt6::Core Qt6::Network)
-        add_test(NAME kindle.updater COMMAND kindle-updater)
         add_executable(kindle-sleep-wallpapers sleep_wallpapers_test.cpp sleep_wallpapers.cpp
             "${source}/storage/sleep_snapshot.cpp" "${source}/support/main_thread.cpp"
             "${source}/support/diagnostics.cpp" "${source}/platform/posix/diagnostics.cpp")
@@ -186,7 +178,6 @@ else()
         set_tests_properties(kindle.device PROPERTIES TIMEOUT 15)
         add_test(NAME kindle.launcher COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/launcher/supervisor-test.sh"
             "${CMAKE_BINARY_DIR}/test-tmp")
-        set_tests_properties(kindle.updater PROPERTIES TIMEOUT 10)
         add_test(NAME kindle.standalone COMMAND "${CMAKE_COMMAND}"
             "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/run-smoke.cmake")

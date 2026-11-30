@@ -779,37 +779,66 @@ private:
     QVector<QWidget *> groups;
 };
 
-// The header's Wi-Fi switch. The signal marks have their own painter, which the
-// cell's icon does not use, so the cell paints its frame and the mark on top.
 class WifiCell final : public ui::CellButton
 {
 public:
     explicit WifiCell(QWidget *parent) : ui::CellButton(ui::ControlIcon::WifiDisconnected, parent)
     {
+        setProperty("themed_icon", true);
+        pulse.setInterval(550);
+        connect(&pulse, &QTimer::timeout, this, [this] {
+            constexpr ui::ControlIcon frames[] = { ui::ControlIcon::WifiNone,
+                                                   ui::ControlIcon::WifiPulseInner,
+                                                   ui::ControlIcon::WifiPulseMiddle,
+                                                   ui::ControlIcon::WifiPulseOuter };
+            constexpr int frameCount = sizeof(frames) / sizeof(frames[0]);
+            // Settle on the disconnected glyph if there is no network nearby.
+            if (++frame == 3 * frameCount) {
+                pulse.stop();
+                setGlyph(mark);
+                return;
+            }
+            setGlyph(frames[frame % frameCount]);
+        });
     }
 
-    void setMark(ui::ControlIcon value)
+    void setStatus(ui::ControlIcon value, bool searching)
     {
+        if (mark == value && searchingNetwork == searching)
+            return;
         mark = value;
-        update();
+        searchingNetwork = searching;
+        syncPulse();
     }
 
 protected:
-    void paintEvent(QPaintEvent *event) override
+    void showEvent(QShowEvent *event) override
     {
-        ui::CellButton::paintEvent(event);
-        QPainter painter(this);
-        // The painter fits the mark to a status-bar height; a larger square
-        // brings it to the weight of the neighbouring Search icon.
-        const int side = chrome::cellIcon * 4 / 3;
-        // A pressed cell fills with ink, so its mark takes the paper colour.
-        ui::paintWifiStatusIcon(
-                painter, mark, QRectF((width() - side) / 2., (height() - side) / 2., side, side),
-                palette().color(isDown() ? QPalette::Window : QPalette::WindowText));
+        ui::CellButton::showEvent(event);
+        syncPulse();
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        pulse.stop();
+        setGlyph(mark);
+        ui::CellButton::hideEvent(event);
     }
 
 private:
+    void syncPulse()
+    {
+        pulse.stop();
+        frame = 0;
+        setGlyph(mark);
+        if (searchingNetwork && isVisible())
+            pulse.start();
+    }
+
+    QTimer pulse;
     ui::ControlIcon mark = ui::ControlIcon::WifiDisconnected;
+    int frame = 0;
+    bool searchingNetwork = false;
 };
 
 // The menu cell. A dot beside its icon says that the menu has news, such as a
@@ -2092,27 +2121,21 @@ void LibraryView::applySettings(const Settings &settings)
     rebuild(false);
 }
 
-void LibraryView::setWifi(bool enabled, bool connected, int strength)
+void LibraryView::setWifi(bool enabled, bool connected, int strength, bool animateSearch)
 {
     const ui::ControlIcon levels[] = { ui::ControlIcon::WifiNone, ui::ControlIcon::WifiLow,
                                        ui::ControlIcon::WifiMedium, ui::ControlIcon::WifiHigh };
     // Off shows the struck-through mark; on shows the signal, as the reader's status does.
-    wifi->setMark(!enabled ? ui::ControlIcon::WifiDisconnected
-                          : !connected || strength < 0
-                          ? ui::ControlIcon::WifiNone
-                          : levels[qBound(0, (strength * 3 + 2) / 4, 3)]);
+    const auto mark = !enabled           ? ui::ControlIcon::WifiDisconnected
+            : !connected || strength < 0 ? ui::ControlIcon::WifiNone
+                                         : levels[qBound(0, (strength * 3 + 2) / 4, 3)];
+    wifi->setStatus(mark, animateSearch && enabled && !connected);
     wifi->setAccessibleName(
             strings::get(enabled ? "library.wifi_turn_off" : "library.wifi_turn_on"));
     wifiEnabled = enabled;
     if (!std::exchange(wifiShown, true))
         arrange(!pager->isHidden());
     QWidget::update();
-}
-
-void LibraryView::setUpdateAvailable(bool available)
-{
-    updateAvailable = available;
-    more->setDot(available);
 }
 
 void LibraryView::hideWifi()
@@ -2491,11 +2514,10 @@ void LibraryView::showMoreSheet()
                     strings::get("library.sleep_wallpapers"), "libraryMoreSleepWallpapers",
                     ui::ControlIcon::Mountains,
                     [this] { QTimer::singleShot(0, this, chooseSleepWallpapers); }, true));
-        if (checkForUpdates)
+        if (showUpdateInstructions)
             items.append(ui::actionItem(
-                    strings::get(updateAvailable ? "update.available" : "update.check"),
-                    "libraryMoreUpdate", ui::ControlIcon::Sync,
-                    [this] { QTimer::singleShot(0, this, checkForUpdates); }));
+                    strings::get("update.title"), "libraryMoreUpdate", ui::ControlIcon::Sync,
+                    [this] { QTimer::singleShot(0, this, showUpdateInstructions); }));
         items.append(ui::actionItem(
                 strings::get("library.about"), "libraryMoreAbout", ui::ControlIcon::About,
                 [this] { showAbout(); }, true));

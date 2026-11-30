@@ -77,13 +77,11 @@ public:
     // A question with Cancel and one action, for example before an update.
     void showChoice(const QString &title, const QString &message, const QString &action,
                     std::function<void()> accepted);
-    // A set checkForUpdates adds Check for updates to the menu.
-    std::function<void()> checkForUpdates;
+    std::function<void()> showUpdateInstructions;
     // A set chooseSleepWallpapers adds Sleep wallpapers to the menu, for hosts
     // that let the reader pick the folder of their sleep pictures.
     std::function<void()> chooseSleepWallpapers;
     // Marks the menu and renames its update entry when a newer build is known.
-    void setUpdateAvailable(bool available);
     // The system back action: closes the topmost layer. False when only the
     // library itself is left.
     bool dismiss();
@@ -92,7 +90,7 @@ public:
     // reports it through chooseDownloadFolder.
     // The Wi-Fi switch in the header, for hosts that control the radio. The
     // host reports the radio state; a tap asks for the opposite state.
-    void setWifi(bool enabled, bool connected, int strength);
+    void setWifi(bool enabled, bool connected, int strength, bool animateSearch = true);
     void hideWifi();
     std::function<void(bool enabled)> setWifiEnabled;
     // A set setDarkMode adds the dark mode switch left of Search. The host
@@ -173,7 +171,6 @@ private:
     std::function<QString(const QString &)> coverPath;
     ui::CellButton *search, *closeSearch, *night;
     MoreCell *more;
-    bool updateAvailable = false;
     WifiCell *wifi;
     bool wifiShown = false, wifiEnabled = false;
     QVector<ui::CellButton *> modes;

@@ -1,4 +1,3 @@
-#include "updater.h"
 #include "system_fonts.h"
 #include "window.h"
 #include "folder_picker_checks.h"
@@ -488,5 +487,5 @@ int main(int argc, char **argv)
         return result;
     if (window.deviceFailed())
         return 1;
-    return window.updateRequested() ? kindle::Updater::restartStatus : 0;
+    return 0;
 }
