@@ -893,16 +893,6 @@ void Reader::buildToolbar()
     connect(back, &QPushButton::pressed, returnTitle, repaintTitle);
     connect(back, &QPushButton::released, returnTitle, repaintTitle);
     connect(back, &QPushButton::clicked, this, [this] { close(); });
-    if (services.exitApplication) {
-        auto *exit = new ui::CellButton(ControlIcon::Door, this);
-        exit->setObjectName("readingMenuExitKobalt");
-        exit->setText(strings::get("reader.exit"));
-        exit->setProperty("themed_icon", true);
-        exit->setRule(Qt::TopEdge);
-        exit->hide();
-        connect(exit, &QPushButton::clicked, this, services.exitApplication, Qt::QueuedConnection);
-        toolbarComposition.exitApplication = exit;
-    }
     back->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     top->addStretch(1);
     auto *lightButton = iconButton(topControls, top, "readingMenuLight",
@@ -1743,6 +1733,7 @@ void Reader::buildSettings(QWidget *parent)
             });
     settingsInputs.keyboard = services.keyboard;
     settingsInputs.downloadableDictionaries = services.downloadableDictionaries;
+    settingsInputs.exitSupported = bool(services.exitApplication);
     settingsInputs.animationSupport = services.animationSupport();
     settingsInputs.screenRefreshSupported = bool(services.screenRefreshSupported);
     settingsInputs.strongPageTurnRefreshSupported = bool(services.strongPageTurnRefreshSupported);
@@ -1775,6 +1766,9 @@ void Reader::buildSettings(QWidget *parent)
         appearanceEdit.request(AppearanceDestination::Reading);
         applySettings();
     });
+    if (settings->exitTab)
+        connect(settings->exitTab, &QPushButton::clicked, this, services.exitApplication,
+                Qt::QueuedConnection);
     settings->showDictionaries(services.downloadableDictionaries
                                && !(services.devicePreview && services.devicePreview()));
     settings->showPowerManagement(wifiPowerSaverVisible());

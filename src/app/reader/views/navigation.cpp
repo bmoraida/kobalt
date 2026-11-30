@@ -918,7 +918,6 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
       settings(controls.settings),
       bookmarks(controls.bookmarks),
       annotate(controls.annotate),
-      exitApplication(controls.exitApplication),
       clock(controls.clock),
       session(controls.session),
       battery(controls.battery),
@@ -1336,15 +1335,7 @@ void Navigation::update(QSize size, const NavigationState &state)
     const bool zenView = state.zen && state.chaptersOpen && !settingsOpen;
     bar->setZenAttached(zenView);
     const int height = bar->navigationHeight();
-    const bool exitShown = exitApplication && state.visible && !settingsOpen && !state.chaptersOpen
-            && !state.searchOpen && state.active < 0;
-    const int exitHeight = exitShown ? int(chrome::actionHeight) : 0;
-    const int barBottom = size.height() - safeBottom - exitHeight;
-    if (exitApplication) {
-        if (exitShown)
-            exitApplication->setGeometry(0, barBottom, size.width(), exitHeight);
-        exitApplication->setVisible(exitShown);
-    }
+    const int barBottom = size.height() - safeBottom;
     if (state.zen) {
         // A centered group, as wide as its visible tabs.
         const int width = bar->zenTabCount() * bar->zenCellWidth(size.width())

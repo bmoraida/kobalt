@@ -720,6 +720,14 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsTabs->removeWidget(settingsTabButtons[int(SettingsPage::Kosync)]);
     settingsTabs->insertWidget(int(SettingsPage::About),
                                settingsTabButtons[int(SettingsPage::Kosync)], 1);
+    if (inputs.exitSupported) {
+        exitTab =
+                makeButton(this, settingsTabs, "settingsExit", strings::get("reader.exit"), [] { });
+        exitTab->setProperty("reader_tab_label", strings::get("reader.exit"));
+        exitTab->setProperty("reader_tab_icon", int(ui::ControlIcon::Door));
+        readerStyle(exitTab, styles::tab(false));
+        settingsTabs->setStretch(settingsTabs->indexOf(exitTab), 1);
+    }
     for (int index = 0; index <= int(SettingsPage::Theming); ++index)
         settingsPages->addWidget(new QWidget(settingsPages));
     themingPage = settingsPages->widget(int(SettingsPage::Theming));
@@ -1687,12 +1695,20 @@ void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &sty
     presentChoices(ids.indexOf(current), [ids, chosen](int index) { chosen(ids[index]); });
 }
 
+QVector<QPushButton *> SettingsPanel::railButtons() const
+{
+    auto buttons = settingsTabButtons;
+    if (exitTab)
+        buttons.append(exitTab);
+    return buttons;
+}
+
 void SettingsPanel::styleTabs(bool list)
 {
     // Rail tabs stack an icon over an uppercase label. List rows put the icon
     // beside the label, as Settings rows do, and show no selection.
     const int height = list ? int(chrome::listActionHeight) : int(chrome::railRowHeight);
-    for (auto *button : settingsTabButtons) {
+    for (auto *button : railButtons()) {
         const auto label = button->property("reader_tab_label").toString();
         button->setText(list ? label : label.toUpper());
         button->setFixedHeight(height);
@@ -1706,9 +1722,10 @@ void SettingsPanel::styleTabs(bool list)
             tab->setContentAlignment(beside ? Qt::AlignLeft : Qt::AlignHCenter);
         }
         // A list shows no selection; the rail marks the open section.
-        button->setCheckable(!list);
+        button->setCheckable(!list && button != exitTab);
         auto *chevron = button->findChild<QWidget *>("settingsSectionChevron");
-        if (!chevron && list)
+        // Exit opens no section, so it shows no chevron.
+        if (!chevron && list && button != exitTab)
             chevron = new SectionChevron(button);
         if (chevron)
             chevron->setVisible(list);
@@ -3478,7 +3495,7 @@ void SettingsPanel::fitRail(int availableHeight)
     // As wide as the widest visible label, or the icon above it, with the
     // rail's margin on each side. Without Dictionaries the rail narrows.
     int visible = 0;
-    for (auto *button : settingsTabButtons)
+    for (auto *button : railButtons())
         if (!button->isHidden())
             ++visible;
     // The rail uses the full panel height, independently of the list pager.
@@ -3486,7 +3503,7 @@ void SettingsPanel::fitRail(int availableHeight)
             ? qMin<int>(chrome::railRowHeight, qMax(1, availableHeight) / qMax(1, visible))
             : int(chrome::railRowHeight);
     int widest = chrome::tabIcon;
-    for (auto *button : settingsTabButtons)
+    for (auto *button : railButtons())
         if (!button->isHidden()) {
             if (button->height() != rowHeight) {
                 auto style = button->property("reader_style").toString();

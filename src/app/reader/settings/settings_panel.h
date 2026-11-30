@@ -86,6 +86,8 @@ struct SettingsPanelInputs
     bool wifiPowerSaverSupported = false;
     bool wifiControlSupported = false;
     bool readerStandbySupported = false;
+    // The host can exit Kobalt: Settings adds an Exit tile under About.
+    bool exitSupported = false;
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updateChannel;
 };
@@ -209,6 +211,10 @@ public:
     ui::DescribedOption *hideBookOnSleepOption = nullptr;
     QStackedWidget *settingsPages = nullptr;
     QVector<QPushButton *> settingsTabButtons;
+    // An action tile below About, not a page. Null when the host cannot exit.
+    QPushButton *exitTab = nullptr;
+    // Every tile in the rail, in order: the section tabs, then Exit.
+    QVector<QPushButton *> railButtons() const;
     ui::CaptionButton *disabledFeaturesButton = nullptr;
     QJsonObject featurePreferences;
     void showDisabledFeatures();

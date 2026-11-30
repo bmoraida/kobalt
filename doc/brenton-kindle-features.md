@@ -10,7 +10,7 @@ See [Building](building.md#kindle) for SDKs and targets.
 | Kindle Library | Browse device storage, add a folder recursively or open one EPUB. Toggle dark mode or Wi-Fi, show author and series labels on covers, and delete a book file while keeping its reading data. |
 | OPDS | Browse catalogs, configure an account and destination folder, and download EPUBs into the Library. |
 | KOSync | **Check in the background** opens the book immediately. A wake check on Kindle waits for Wi-Fi to reconnect. A small **Syncing progress…** notice shows while a background check runs. |
-| Reader menu | The Wi-Fi icon uses the same searching pulse as the Library. **Exit Kobalt** at the bottom closes the app and returns to Kindle Home. |
+| Reader menu | The Wi-Fi icon uses the same searching pulse as the Library. **Exit Kobalt** is a tile under Sync and About in Settings. It closes the app and returns to Kindle Home. |
 | Sleep wallpapers | Choose a wallpaper folder in the Kindle Library. The upstream sleep editor uses those pictures, and the Library can show a random picture on sleep. |
 | Kindle reading fonts | Offer the stock reader's font families from device storage. |
 | About | Identify the personal release as an unofficial Kindle build in the Library and reader settings. |
