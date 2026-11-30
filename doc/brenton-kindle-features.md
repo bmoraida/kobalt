@@ -12,6 +12,7 @@ See [Building](building.md#kindle) for SDKs and targets.
 | KOSync | **Check in the background** opens the book immediately and checks quietly. The Kindle also respects the user's radio-off setting. Upstream still owns the sync coordinator and **Jump ahead automatically** setting. |
 | Sleep wallpapers | Choose a wallpaper folder in the Kindle Library. The upstream sleep editor uses those pictures, and the Library can show a random picture on sleep. |
 | Kindle reading fonts | Offer the stock reader's font families from device storage. |
+| About | Identify the personal release as an unofficial Kindle build in the Library and reader settings. |
 | KPM updates | Check the configured feed from the Library and restart through the Kindle supervisor after installation. See [Kindle updates](kindle-install.md#update-roll-back-or-remove). |
 
 PW3 softfp support, Colorsoft RGBX and BGRX support, package formats, and

@@ -48,6 +48,8 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/kpm-version.cmake")
 kobalt_kindle_kpm_version("${KOBALT_VERSION}" "${KOBALT_BUILD_NUMBER}")
 set_source_files_properties(updater.cpp PROPERTIES COMPILE_DEFINITIONS
     "KOBALT_KINDLE_VERSION_MAJOR=${version_major};KOBALT_KINDLE_VERSION_MINOR=${version_minor};KOBALT_KINDLE_VERSION_PATCH=${version_patch}")
+set_source_files_properties("${source}/app/about/about_page.cpp" PROPERTIES
+    COMPILE_DEFINITIONS KOBALT_UNOFFICIAL_KINDLE_BUILD)
 configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
 
 file(GLOB_RECURSE shared CONFIGURE_DEPENDS "${source}/*.cpp" "${source}/*.h")

@@ -15,6 +15,8 @@ The launcher accepts these models. Earlier Kobalt builds were tested on a physic
 
 Install on a listed model and firmware only. Rex models use ordinary page turns and have no warm light.
 
+The Colorsoft model check covers the first-generation Signature Edition (2024) and standard and Kids models (2025). The 2026 Colorsoft releases and Kindle Scribe Colorsoft are outside the launcher allowlist. See [Amazon's device identification guide](https://digprjsurvey.amazon.com/csad/help/node/Tnx3eeuXDtZL0Q91ms).
+
 The PW3 and Colorsoft ports need fresh package and physical checks after integration with the current reader. Use the matching target's package; the default hard-float package cannot run on PW3 softfp firmware.
 
 ## Before installation

@@ -374,6 +374,7 @@
 "about.version_stage" = "%1 (%2)";
 /* Arguments: Qt major version, platform name */
 "about.platform" = "Qt %1 version for %2";
+"about.unofficial_kindle_platform" = "Unofficial Kindle build (Qt %1)";
 
 /* chapter_contents */
 "chapter_contents.additional_actions" = "Additional actions";

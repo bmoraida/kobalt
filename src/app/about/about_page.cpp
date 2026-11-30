@@ -79,18 +79,23 @@ private:
     const QString line = before + space + after;
 };
 
-QString buildPlatform()
+QString buildPlatformText()
 {
-#if defined(KOBALT_CONFIG_DIR)
-    return QStringLiteral("Kobo");
-#elif defined(Q_OS_ANDROID)
-    return QStringLiteral("Android");
-#elif defined(Q_OS_MACOS)
-    return QStringLiteral("macOS");
-#elif defined(Q_OS_LINUX)
-    return QStringLiteral("Linux");
+#if defined(KOBALT_UNOFFICIAL_KINDLE_BUILD)
+    return strings::get("about.unofficial_kindle_platform").arg(QT_VERSION >> 16);
 #else
-    return QStringLiteral("desktop");
+#  if defined(KOBALT_CONFIG_DIR)
+    constexpr auto platform = "Kobo";
+#  elif defined(Q_OS_ANDROID)
+    constexpr auto platform = "Android";
+#  elif defined(Q_OS_MACOS)
+    constexpr auto platform = "macOS";
+#  elif defined(Q_OS_LINUX)
+    constexpr auto platform = "Linux";
+#  else
+    constexpr auto platform = "desktop";
+#  endif
+    return strings::get("about.platform").arg(QT_VERSION >> 16).arg(QString::fromLatin1(platform));
 #endif
 }
 } // namespace
@@ -148,8 +153,7 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
     version->setObjectName("aboutVersion");
     version->setAlignment(Qt::AlignCenter);
     build->addWidget(version, 0, Qt::AlignHCenter);
-    auto *platform = new ui::InterfaceLabel(
-            strings::get("about.platform").arg(QT_VERSION >> 16).arg(buildPlatform()), this);
+    auto *platform = new ui::InterfaceLabel(buildPlatformText(), this);
     platform->setObjectName("aboutPlatform");
     platform->setAlignment(Qt::AlignCenter);
     readerStyle(platform, styles::font(metrics::chrome::captionText));
