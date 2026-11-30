@@ -20,13 +20,53 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "KOBALT_KINDLE_NATIVE_TESTING": "ON"
       }
+    },
+    {
+      "name": "kindle-pw3",
+      "inherits": "kindle",
+      "binaryDir": "${sourceDir}/../../build/kindle-pw3",
+      "cacheVariables": {
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/../../build/kindle-pw3/package/kobalt"
+      }
+    },
+    {
+      "name": "kindle-colorsoft",
+      "inherits": "kindle",
+      "binaryDir": "${sourceDir}/../../build/kindle-colorsoft",
+      "cacheVariables": {
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/../../build/kindle-colorsoft/package/kobalt"
+      }
     }
   ],
   "buildPresets": [
-    {"name": "kindle", "configurePreset": "kindle", "jobs": 2},
-    {"name": "kindle-native", "configurePreset": "kindle-native", "jobs": 2}
+    {
+      "name": "kindle",
+      "configurePreset": "kindle",
+      "jobs": 2
+    },
+    {
+      "name": "kindle-native",
+      "configurePreset": "kindle-native",
+      "jobs": 2
+    },
+    {
+      "name": "kindle-pw3",
+      "configurePreset": "kindle-pw3",
+      "jobs": 2
+    },
+    {
+      "name": "kindle-colorsoft",
+      "configurePreset": "kindle-colorsoft",
+      "jobs": 2
+    }
   ],
   "testPresets": [
-    {"name": "kindle-native", "configurePreset": "kindle-native", "output": {"outputOnFailure": true}}
+    {
+      "name": "kindle-native",
+      "configurePreset": "kindle-native",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
   ]
 }

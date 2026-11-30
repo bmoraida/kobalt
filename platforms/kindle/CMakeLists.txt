@@ -10,7 +10,7 @@ if(NOT KOBALT_KINDLE_NATIVE_TESTING AND NOT CMAKE_CROSSCOMPILING)
     message(FATAL_ERROR "Use the Kindle SDK toolchain, or explicitly enable KOBALT_KINDLE_NATIVE_TESTING")
 endif()
 set(KOBALT_KINDLE ON)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Sensors Sql)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Sql)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 if(CMAKE_CROSSCOMPILING)
@@ -59,7 +59,7 @@ target_include_directories(kobalt_kindle SYSTEM PRIVATE "${CRENGINE_SOURCE}/cren
     "${prefix}/include" "${prefix}/include/harfbuzz" "${prefix}/include/freetype2" "${prefix}/include/fribidi"
     "${KOBALT_TEST_PNG_INCLUDE}")
 target_compile_options(kobalt_kindle PRIVATE -Wall -Wextra "-iquote${KOBALT_ROOT}" "-iquote${source}")
-target_compile_definitions(kobalt_kindle PRIVATE ${kobalt_shared_definitions})
+target_compile_definitions(kobalt_kindle PRIVATE ${kobalt_shared_definitions} KOBALT_NO_SENSORS)
 if(APPLE)
     set(engine "${CRENGINE_BUILD}/libcrengine.a")
     target_compile_definitions(kobalt_kindle PRIVATE fdatasync=fsync)
@@ -77,7 +77,7 @@ else()
         "LINKER:--whole-archive,${prefix}/lib/libfreetype.a,--no-whole-archive")
 endif()
 add_dependencies(kobalt_kindle kobalt-local-engine)
-target_link_libraries(kobalt_kindle PRIVATE Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql "${engine}"
+target_link_libraries(kobalt_kindle PRIVATE Qt6::Widgets Qt6::Network Qt6::Sql "${engine}"
     "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
     "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" "${prefix}/lib/libfreetype.a"
     "${prefix}/lib/libbrotlidec.a" "${prefix}/lib/libbrotlicommon.a" "${prefix}/lib/libwebpdemux.a"
@@ -85,6 +85,7 @@ target_link_libraries(kobalt_kindle PRIVATE Qt6::Widgets Qt6::Network Qt6::Senso
     "${KOBALT_TEST_PNG}" ZLIB::ZLIB)
 if(UNIX AND NOT APPLE)
     target_link_libraries(kobalt_kindle PRIVATE dl pthread)
+    target_link_options(kobalt_kindle PRIVATE "LINKER:--export-dynamic-symbol=kobalt_kindle_blocking")
     set_target_properties(kobalt_kindle PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
 endif()
 qt_add_resources(kobalt_kindle notices PREFIX "/kobalt" BASE "${kobalt_notice_base}" FILES ${kobalt_notice_resources})
@@ -116,6 +117,16 @@ else()
     target_compile_definitions(kobalt-device-info PRIVATE KOBALT_KINDLE_NATIVE_TESTING)
     include(CTest)
     if(BUILD_TESTING)
+        if(UNIX AND NOT APPLE)
+            add_test(NAME kindle.main-thread-bridge COMMAND "${CMAKE_COMMAND}" -E env
+                QT_QPA_PLATFORM=minimal KOBALT_STRICT_MAIN_THREAD=1
+                "$<TARGET_FILE:kobalt_kindle>" --check-platform-guard)
+            set_tests_properties(kindle.main-thread-bridge PROPERTIES TIMEOUT 10)
+            add_test(NAME kindle.power-bridge COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/power-bridge-test.sh" "${CMAKE_BINARY_DIR}/test-tmp")
+            set_tests_properties(kindle.power-bridge PROPERTIES TIMEOUT 20)
+        endif()
+        add_test(NAME kindle.runtime COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/launcher/runtime-test.sh" "${CMAKE_BINARY_DIR}/test-tmp")
+        add_test(NAME kindle.kpm-hooks COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/kpm/hooks-test.sh" "${CMAKE_BINARY_DIR}/test-tmp")
         add_test(NAME kindle.archive COMMAND "${CMAKE_COMMAND}" "-DBUILD=${CMAKE_BINARY_DIR}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/archive-test.cmake")
         set_tests_properties(kindle.archive PROPERTIES TIMEOUT 30)

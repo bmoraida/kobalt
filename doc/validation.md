@@ -84,7 +84,8 @@ CI does not run the sanitizer checks. Run them when you evaluate a release candi
 
 - Use the [Kindle build commands](building.md#kindle) for native headless testing and stock-runtime package verification.
   - Native checks exercise the standalone reader, profile persistence, touch handling, display refresh requests and launcher recovery with simulated services.
-  - The fake display driver uses the production submission and completion path for MediaTek and Rex. It checks busy submissions, failed waits, the firmware's silent timeout boundary and the positive completion result returned by Rex.
+    - The display module reports firmware operations through the host's main-thread guard; native checks cover that exported boundary as well.
+  - The fake display driver uses the production submission and completion path for MediaTek, Rex and PW3 i.MX6. It checks busy submissions, failed waits, the firmware's silent timeout boundary, positive completion results, and Colorsoft RGB stride, inversion and waveform selection.
   - The independent ABI fixture records facts from a checksum-pinned KOReader declaration: structure offsets, ioctl values, waveform numbers and swipe flags.
   - It is a static contract comparison, not a captured KOReader execution or a comparison of refresh policy.
   - Kobalt uses AUTO for ordinary partial updates; KOReader also selects REAGL and model-specific waveforms.

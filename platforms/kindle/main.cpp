@@ -7,11 +7,16 @@
 #include "reading/reading_density.h"
 #include "reading/header_footer.h"
 #include "support/diagnostics.h"
+#include "support/main_thread.h"
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
 #  include "captures.h"
 #  include "input_checks.h"
 #  include "engine/engine_worker.h"
 #  include <QSemaphore>
+#  include <QThread>
+#  ifdef __linux__
+#    include <dlfcn.h>
+#  endif
 #endif
 #include <QApplication>
 #include <QCommandLineParser>
@@ -25,8 +30,16 @@
 #include <QTimer>
 #include <cerrno>
 #include <csignal>
+#include <memory>
 #include <fcntl.h>
 #include <unistd.h>
+
+// The QPA is a separate module. Keep one guard state in the host rather
+// than linking another copy of the guard into the platform plugin.
+extern "C" Q_DECL_EXPORT void kobalt_kindle_blocking(const char *operation)
+{
+    kobalt::mainthread::blocking(operation);
+}
 
 namespace {
 QByteArray pageImageHash(const QImage &image)
@@ -136,12 +149,46 @@ int main(int argc, char **argv)
     parser.addOption({ "smoke-test",
                        "Open --book, turn a page, save, reopen and exit. Requires --profile." });
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
+#  ifdef __linux__
+    parser.addOption(
+            { "check-platform-guard", "Check the QPA host guard without opening a profile." });
+#  endif
     parser.addOption({ "preview", "Show a scaled, interactive PW5 preview in a Mac window." });
     parser.addOption({ "screenshots",
                        "Capture PW5 screens headlessly. Requires --profile and --book.",
                        "directory" });
 #endif
     parser.process(app);
+#if defined(KOBALT_KINDLE_NATIVE_TESTING) && defined(__linux__)
+    if (parser.isSet("check-platform-guard")) {
+        using Guard = void (*)(const char *);
+        const auto guard = reinterpret_cast<Guard>(::dlsym(RTLD_DEFAULT, "kobalt_kindle_blocking"));
+        if (!guard) {
+            qCritical("Kindle QPA host guard is not exported");
+            return 1;
+        }
+        int violations = 0;
+        kobalt::mainthread::Interaction input([] { return true; });
+        kobalt::mainthread::setViolationHandler([&](const char *) { ++violations; });
+        auto worker = std::unique_ptr<QThread>(
+                QThread::create([guard] { guard("kindle-guard-worker"); }));
+        worker->start();
+        {
+            kobalt::mainthread::AllowBlocking checkpoint("host checkpoint");
+            kobalt::mainthread::blocking("kindle-guard-probe-stop");
+            worker->wait();
+        }
+        const bool workerPassed = violations == 0;
+        guard("kindle-guard-main");
+        kobalt::mainthread::setViolationHandler({});
+        if (!workerPassed || violations != 1) {
+            qCritical("Kindle QPA must share the host guard and admit worker calls only");
+            return 1;
+        }
+        qInfo("Kindle QPA host guard passed: worker admitted, interactive main thread detected");
+        return 0;
+    }
+#endif
     const bool smoke = parser.isSet("smoke-test");
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
     const bool captures = parser.isSet("screenshots"), preview = parser.isSet("preview");

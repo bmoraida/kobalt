@@ -6,7 +6,7 @@ set(input "${fixture}/package")
 foreach(name bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge bin/qt.conf
         plugins/platforms/libqkindle.so plugins/sqldrivers/libqsqlite.so
         plugins/tls/libqopensslbackend.so launcher/launch.sh launcher/supervisor.sh
-        launcher/check-storage.sh launcher/check-model.sh licenses/Kobalt-MIT.txt
+        launcher/check-storage.sh launcher/check-model.sh launcher/check-runtime.sh launcher/runtime-target licenses/Kobalt-MIT.txt
         lib/libQt6Core.so.6 lib/libQt6Gui.so.6 lib/libQt6Widgets.so.6 lib/libQt6Network.so.6
         lib/libQt6Sql.so.6 lib/libQt6Sensors.so.6 lib/libssl.so.3 lib/libcrypto.so.3
         lib/libstdc++.so.6 lib/libgcc_s.so.1 lib/libatomic.so.1 lib/libz.so.1)
@@ -14,6 +14,7 @@ foreach(name bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge bin/qt.co
     file(MAKE_DIRECTORY "${directory}")
     file(WRITE "${input}/kobalt/${name}" "synthetic archive fixture\n")
 endforeach()
+file(WRITE "${input}/kobalt/launcher/runtime-target" "pw5\n")
 file(MAKE_DIRECTORY "${input}/kobalt/assets" "${input}/extensions/kobalt" "${input}/kobalt/data" "${input}/kobalt/logs")
 file(WRITE "${input}/kobalt/assets/manifest.json" "{\"version\":\"test\"}\n")
 file(WRITE "${input}/kobalt/assets/.verified.json" "build cache\n")
@@ -23,7 +24,7 @@ file(WRITE "${input}/extensions/kobalt/menu.json" "fixture\n")
 file(WRITE "${input}/kobalt/data/private.sqlite" "private profile\n")
 file(WRITE "${input}/kobalt/logs/app.log" "private log\n")
 file(WRITE "${input}/kobalt/bin/unexpected-tool" "must not ship\n")
-file(WRITE "${fixture}/build_info.h" "constexpr auto kobaltCommit = \"123abcd\";\n#define KOBALT_COMMIT_MODIFIED 1\n")
+file(WRITE "${fixture}/build_info.h" "constexpr auto kobaltBuildNumber = \"42\";\nconstexpr auto kobaltCommit = \"123abcd\";\n#define KOBALT_COMMIT_MODIFIED 1\n")
 
 function(archive succeeds)
     execute_process(COMMAND "${CMAKE_COMMAND}" "-DBUILD=${fixture}" -P "${CMAKE_CURRENT_LIST_DIR}/archive.cmake"
@@ -77,6 +78,23 @@ archive(FALSE)
 file(SHA256 "${zip}" preserved)
 if(NOT preserved STREQUAL second)
     message(FATAL_ERROR "Failed packaging replaced a valid ZIP")
+endif()
+file(WRITE "${input}/kobalt/plugins/platforms/libqkindle.so" "fixture\n")
+file(WRITE "${input}/kobalt/assets/manifest.json" "{\"version\":\"v1.0-beta.11\"}\n")
+file(WRITE "${input}/kobalt/launcher/runtime-target" "colorsoft\n")
+archive(TRUE)
+set(kpm "${fixture}/Kobalt-Kindle-experimental.kpkg")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar tf "${kpm}" OUTPUT_VARIABLE kpm_members COMMAND_ERROR_IS_FATAL ANY)
+if(kpm_members MATCHES "private|unexpected-tool|/data/|/logs/|\\.verified\\.json"
+        OR NOT kpm_members MATCHES "^manifest.json\n" OR NOT kpm_members MATCHES "scriptlets/Kobalt.sh")
+    message(FATAL_ERROR "Unexpected KPM members: ${kpm_members}")
+endif()
+file(MAKE_DIRECTORY "${fixture}/kpm")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf "${kpm}" WORKING_DIRECTORY "${fixture}/kpm" COMMAND_ERROR_IS_FATAL ANY)
+file(READ "${fixture}/kpm/manifest.json" kpm_manifest)
+string(JSON kpm_build GET "${kpm_manifest}" version 2)
+if(NOT kpm_build EQUAL 42)
+    message(FATAL_ERROR "KPM version must use the shared source build number")
 endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" "-DPATHS=${fixture}" -P "${root}/platforms/cleanup.cmake" COMMAND_ERROR_IS_FATAL ANY)
 message(STATUS "Experimental package isolation, regeneration and rejection checks passed")

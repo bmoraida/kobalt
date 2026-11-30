@@ -43,7 +43,9 @@ public:
             qFatal("kindle: %s", qPrintable(display.error()));
         qApp->setProperty("kobalt.swipeAvailable", display.swipeAvailable());
         const auto &layout = display.layout();
-        frame = kindle::display::initialFrame(QSize(layout.width, layout.height));
+        qApp->setProperty("kobalt.colorDisplay", display.isColor());
+        frame = kindle::display::initialFrame(QSize(layout.width, layout.height),
+                                              display.isColor());
         queue = std::make_unique<kindle::RefreshQueue>(
                 [this](const kindle::RefreshFrame &value) { return display.present(value); });
         connect(

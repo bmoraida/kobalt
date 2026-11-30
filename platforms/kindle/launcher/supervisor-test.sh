@@ -77,7 +77,9 @@ chmod +x "$TEST_DIR/tools/status" "$TEST_DIR/tools/start" "$TEST_DIR/tools/stop"
 cat >"$TEST_DIR/tools/lipc-get-prop" <<'EOF'
 #!/bin/sh
 case "$4" in
-    load) echo "${KINDLE_TEST_MODULES-screensaver langpicker blankwindow}" ;;
+    load)
+        if [ -f "$KINDLE_TEST_ROOT/modules" ]; then cat "$KINDLE_TEST_ROOT/modules";
+        else echo "${KINDLE_TEST_MODULES-screensaver langpicker blankwindow}"; fi ;;
     activeApp)
         if [ "$(wc -l <"$KINDLE_TEST_ROOT/home-waits")" -lt "${KINDLE_TEST_ACTIVE_WAIT:-0}" ]; then
             exit 1
@@ -92,8 +94,24 @@ esac
 EOF
 cat >"$TEST_DIR/tools/lipc-set-prop" <<'EOF'
 #!/bin/sh
+if [ "$4" = unload ]; then
+    echo "unload:$5" >>"$KINDLE_TEST_ROOT/overlay-actions"
+    [ "${KINDLE_TEST_UNLOAD_FAIL:-0}" = 0 ] || exit 1
+    if [ "$5" = splash ] && [ "${KINDLE_TEST_STICKY_SPLASH:-0}" = 1 ]; then exit 0; fi
+    for module in $(cat "$KINDLE_TEST_ROOT/modules"); do
+        [ "$module" = "$5" ] || printf '%s ' "$module"
+    done >"$KINDLE_TEST_ROOT/modules.new"
+    mv "$KINDLE_TEST_ROOT/modules.new" "$KINDLE_TEST_ROOT/modules"
+    exit 0
+fi
+if [ "$4" = load ]; then
+    [ "${KINDLE_TEST_SCREEN_RESTORE_FAIL:-0}" = 0 ] || exit 1
+    printf 'screensaver ' >>"$KINDLE_TEST_ROOT/modules"
+    exit 0
+fi
 if [ "$4" = start ]; then
     [ "$3" = com.lab126.appmgrd ] && [ "$5" = app://com.lab126.booklet.home ] || exit 99
+    [ "${KINDLE_TEST_HOME_FAIL:-0}" = 0 ] || exit 1
     [ "$(wc -l <"$KINDLE_TEST_ROOT/home-waits")" -ge "${KINDLE_TEST_KPP_WAIT:-0}" ] || exit 98
     echo home >>"$KINDLE_TEST_ROOT/actions"
     exit 0
@@ -118,6 +136,8 @@ run_case()
     cp "$SUPERVISOR" "$TEST_DIR/run/supervisor.sh"
     : >"$TEST_DIR/actions"
     : >"$TEST_DIR/delays"
+    : >"$TEST_DIR/overlay-actions"
+    printf '%s\n' "${KINDLE_TEST_MODULES-screensaver langpicker blankwindow}" >"$TEST_DIR/modules"
     : >"$TEST_DIR/home-waits"
     : >"$TEST_DIR/app/logs/launcher.log"
     result=0
@@ -150,6 +170,36 @@ Requesting stock GUI startup.
 Stock GUI startup accepted.
 EOF
 diff "$TEST_DIR/expected-handoff" "$TEST_DIR/handoff"
+# The supervisor owns overlays. Skip absent modules, accept firmware that
+# keeps listing splash after a successful unload, and refuse failed handoff.
+grep -q '^unload:screensaver$' "$TEST_DIR/overlay-actions"
+export KINDLE_TEST_MODULES='langpicker blankwindow'
+run_case
+test "$result" = 0
+test ! -s "$TEST_DIR/overlay-actions"
+export KINDLE_TEST_MODULES='splash screensaver langpicker blankwindow' KINDLE_TEST_STICKY_SPLASH=1
+run_case
+test "$result" = 0
+grep -q '^unload:splash$' "$TEST_DIR/overlay-actions"
+grep -q '^unload:screensaver$' "$TEST_DIR/overlay-actions"
+unset KINDLE_TEST_STICKY_SPLASH
+export KINDLE_TEST_MODULES=splash KINDLE_TEST_UNLOAD_FAIL=1
+run_case
+test "$result" = 1
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\nstart')"
+unset KINDLE_TEST_MODULES KINDLE_TEST_UNLOAD_FAIL
+# Colorsoft needs Home activation even when launched outside the scriptlet.
+export KOBALT_KINDLE_DISPLAY_PROFILE=color300
+run_case
+test "$result" = 0
+test ! -e "$TEST_DIR/run"
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart\nhome')"
+export KINDLE_TEST_HOME_FAIL=1
+run_case
+test -d "$TEST_DIR/run"
+grep -q 'Could not activate Kindle Home' "$TEST_DIR/app/logs/launcher.log"
+cmake "-DPATHS=$TEST_DIR/run" -P "$(dirname "$SUPERVISOR")/../../cleanup.cmake"
+unset KOBALT_KINDLE_DISPLAY_PROFILE KINDLE_TEST_HOME_FAIL
 # Scriptlet recovery waits for KPP, then retries if navigation is asynchronous.
 export KOBALT_KINDLE_SCRIPTLET=1 KINDLE_TEST_KPP_WAIT=3 KINDLE_TEST_ACTIVE_WAIT=1 KINDLE_TEST_HOME_REQUESTS=2
 run_case

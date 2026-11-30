@@ -10,8 +10,12 @@ The launcher accepts these models. Earlier Kobalt builds were tested on a physic
 | Kindle Basic (2022) | 5.19.2 | MediaTek |
 | Paperwhite 4 (10th generation) | 5.18.1.1.1 | Rex |
 | Kindle Basic (2019) | 5.18.1.1.1 | Rex |
+| Paperwhite 3 (7th generation), separate softfp package | 5.13.5 | i.MX6 |
+| Colorsoft (first generation), separate Colorsoft package | 5.20.1 | MediaTek RGB |
 
 Install on a listed model and firmware only. Rex models use ordinary page turns and have no warm light.
+
+The PW3 and Colorsoft ports need fresh package and physical checks after integration with the current reader. Use the matching target's package; the default hard-float package cannot run on PW3 softfp firmware.
 
 ## Before installation
 

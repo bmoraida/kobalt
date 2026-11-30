@@ -9,8 +9,8 @@ IFS= read -r serial < /proc/usid || [ -n "$serial" ]
 KOBALT_KINDLE_DISPLAY_PROFILE=$(sh "$APP_DIR/launcher/check-model.sh" "$serial") || exit 1
 export KOBALT_KINDLE_DISPLAY_PROFILE
 unset serial
-if [ "$(uname -s)" != Linux ] || [ ! -e /lib/ld-linux-armhf.so.3 ]; then
-    echo 'Kobalt Kindle requires a hard-float Kindle Linux system.' >&2
+if [ "$(uname -s)" != Linux ] || ! sh "$APP_DIR/launcher/check-runtime.sh" "$APP_DIR"; then
+    echo 'Kobalt Kindle requires a matching Kindle Linux runtime.' >&2
     exit 1
 fi
 if [ -e /var/local/system/userpasswdenabled ]; then

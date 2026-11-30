@@ -205,7 +205,7 @@ The APK is `build/android-HOST/android-build/build/outputs/apk/debug/android-bui
 
 ## Kindle
 
-Kobalt for Kindle is a standalone reader for recent jailbroken Kindles. Its display adapter supports MediaTek and Rex controllers. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
+Kobalt for Kindle is a standalone reader for jailbroken Kindles. Its display adapter supports MediaTek, Rex and PW3 i.MX6 controllers, with an RGB framebuffer path for Colorsoft. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
 
 The launcher pins the kobuild `kindle-v0.6.0` SDK by digest. It provides Qt 6.8.3 and an ARM hard-float toolchain for glibc 2.20. The image runs as Linux amd64 and needs emulation on ARM64 hosts. From the Kobalt root, pull the image and build:
 
@@ -218,11 +218,17 @@ bash platforms/kindle/verify-package.sh
 
 The launcher uses the [shared dependency cache](#dependency-cache) and writes `build/kindle/Kobalt-Kindle-experimental.zip` and its `.sha256` checksum. The ZIP includes [installation instructions](kindle-install.md) and `Kobalt-build.json` with the compiled source revision, modified flag and executable checksum. `platforms/kindle/archive.cmake` selects runtime files from the incremental installation, excludes user profiles, logs and asset-verification caches, and rejects symlinks. Entry order and modification times are fixed, but libarchive also records creation and access times, so regenerated ZIP checksums can differ. Neither archive bytes nor compiler output are guaranteed to match across runs. To regenerate only the ZIP after a successful build, run `cmake -DBUILD="$PWD/build/kindle" -P platforms/kindle/archive.cmake` from the repository root.
 
-Set `KOBALT_KINDLE_SDK_IMAGE` to test another prepared image. Runtime preparation extracts the stock libraries from checksum-pinned PW5 firmware. Verification checks the ARM ABI and dependency closure, then runs the packaged reader against those libraries in a native-architecture QEMU userspace container. A generated archive is not a verified release. Run package verification and record the result before sharing it.
+Pass `pw5` (the default), `pw3` or `colorsoft` to each of the three scripts above. Outputs are isolated in `build/kindle/`, `build/kindle-pw3/` and `build/kindle-colorsoft/`; firmware fixtures are isolated alongside them. Colorsoft uses the pinned hard-float SDK. PW3 requires a separate prepared softfp SDK: set `KOBALT_KINDLE_PW3_SDK_IMAGE` to its immutable registry reference. No published PW3 digest is pinned yet. The preserved recipe is in the kobuild `feature/pw3-sdk` branch at `cfb826c`; the old `localhost/kobuild:kindle-pw3` tag alone cannot restore an image on another machine.
+
+Colorsoft also produces `Kobalt-Kindle-experimental.kpkg` and its checksum for KPM. Both archives use the same sanitized staging tree. The KPM numeric version uses the shared source build number in its third field, so beta upgrades remain ordered. Its installation hooks preserve reading data and logs and refuse to replace a running application.
+
+Prepare and verify a changed SDK once in kobuild, publish a versioned registry image, and pin its registry digest in `platforms/sdk-image.sh` before treating it as a reproducible build input. Ordinary application builds reuse that image and the shared application dependency cache. Keep an offline image archive outside disposable checkout outputs: tag the verified image with `docker image tag IMAGE_REFERENCE kobalt-sdk:kindle-pw3-saved`, then run `docker image save --output /durable/backups/kindle-pw3-sdk.tar kobalt-sdk:kindle-pw3-saved`. Restore it with `docker image load --input /durable/backups/kindle-pw3-sdk.tar`. For an offline PW3 build, set `KOBALT_KINDLE_PW3_SDK_IMAGE` to the restored tag. Record the recipe commit and registry digest with the backup.
+
+Set `KOBALT_KINDLE_SDK_IMAGE` to test another prepared image. Runtime preparation extracts stock libraries from the selected target's checksum-pinned firmware. Verification checks its ARM ABI and dependency closure, then runs the packaged reader against those libraries in a native-architecture QEMU userspace container. A generated archive is not a verified release. Run package verification and record the result before sharing it.
 
 Follow the [installation instructions](kindle-install.md) for a supervised device test. The launcher checks the model code before stopping stock services and selects the display adapter and density from that code. See the [Kindle compatibility assessment](kindle-compatibility.md) for the remaining work on other Kindles.
 
-For a headless host check, run the following from `platforms/kindle/`. See [Kindle validation](validation.md#kindle) for coverage.
+For a headless host check, run the following from `platforms/kindle/`. Qt Sensors is not required: Kindle light and power services use the stock service adapter. See [Kindle validation](validation.md#kindle) for coverage.
 
 ```sh
 cmake --preset kindle-native -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.3/macos"

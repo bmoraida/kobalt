@@ -13,6 +13,49 @@ screensaver_loaded=no
 started_from_scriptlet=${KOBALT_KINDLE_SCRIPTLET:-0}
 cd / || exit 1
 
+bounded_stock()
+(
+    trap - EXIT HUP INT TERM
+    command_ticks=$1
+    shift
+    "$@" &
+    command_pid=$!
+    while kill -0 "$command_pid" 2>/dev/null; do
+        if [ "$command_ticks" -le 0 ]; then
+            echo "Stock command timed out: $*" >&2
+            kill -KILL "$command_pid" 2>/dev/null || :
+            wait "$command_pid" 2>/dev/null || :
+            return 124
+        fi
+        usleep 100000 || :
+        command_ticks=$((command_ticks - 1))
+    done
+    wait "$command_pid"
+)
+
+restore_home()
+{
+    # Colorsoft can restart all GUI services without activating an application,
+    # leaving our exit frame on the panel. Service startup alone is not handoff.
+    [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = color300 ] || return 0
+    echo 'Opening stock Kindle Home.' >&2
+    home_attempts=0
+    while [ "$home_attempts" -lt 60 ]; do
+        # Do not wait for frameworkStarted: Colorsoft can leave it zero until
+        # an app is activated. Let appmgrd queue Home while the UI starts;
+        # retry transient service failures without blocking recovery forever.
+        if bounded_stock 10 lipc-set-prop -s -q com.lab126.appmgrd start app://com.lab126.booklet.home; then
+            echo 'Stock Kindle Home activation request completed.' >&2
+            return 0
+        fi
+        usleep 1000000 || return 1
+        home_attempts=$((home_attempts + 1))
+    done
+    echo 'Kindle Home activation requests did not succeed.' >&2
+    return 1
+}
+
+
 record_handoff()
 {
     # Keep these checkpoints on USB storage so they survive a forced restart.
@@ -55,7 +98,7 @@ restore_scriptlet_home()
 
 has_screensaver()
 {
-    modules=$(lipc-get-prop -s -q com.lab126.blanket load) || return 2
+    modules=$(bounded_stock 50 lipc-get-prop -s -q com.lab126.blanket load) || return 2
     for module in $modules; do
         [ "$module" != screensaver ] || return 0
     done
@@ -65,7 +108,7 @@ has_screensaver()
 restore_screensaver()
 {
     [ "$screensaver_loaded" = yes ] || return 0
-    lipc-set-prop -s -q com.lab126.blanket load screensaver || return 1
+    bounded_stock 50 lipc-set-prop -s -q com.lab126.blanket load screensaver || return 1
     attempts=0
     while [ "$attempts" -lt 50 ]; do
         if has_screensaver; then
@@ -77,6 +120,52 @@ restore_screensaver()
         attempts=$((attempts + 1))
     done
     return 1
+}
+
+release_overlays()
+{
+    # PW3's live framework-service connection cannot safely poll blanket.
+    # Keep overlay ownership here and use short-lived stock clients instead.
+    release_deadline=$(( $(date +%s) + 5 ))
+    release_attempts=0
+    release_splash_requested=no
+    release_screensaver_requested=no
+    while :; do
+        release_modules=$(bounded_stock 50 lipc-get-prop -s -q com.lab126.blanket load) || return 1
+        release_has_splash=no
+        release_has_screensaver=no
+        for release_loaded in $release_modules; do
+            case "$release_loaded" in
+                splash) release_has_splash=yes ;;
+                screensaver) release_has_screensaver=yes ;;
+            esac
+        done
+        release_present=no
+        if [ "$release_has_splash" = no ]; then
+            release_splash_requested=no
+        elif [ "$release_splash_requested" = no ]; then
+            release_present=yes
+            if bounded_stock 10 lipc-set-prop -s -q com.lab126.blanket unload splash; then
+                release_splash_requested=yes
+            fi
+        fi
+        # Firmware can keep reporting splash after accepting its unload.
+        # The screensaver must actually disappear before the helper is ready.
+        if [ "$release_has_screensaver" = no ]; then
+            release_screensaver_requested=no
+        else
+            release_present=yes
+            if [ "$release_screensaver_requested" = no ]; then
+                if bounded_stock 10 lipc-set-prop -s -q com.lab126.blanket unload screensaver; then
+                    release_screensaver_requested=yes
+                fi
+            fi
+        fi
+        [ "$release_present" = yes ] || return 0
+        release_attempts=$((release_attempts + 1))
+        [ "$release_attempts" -lt 50 ] && [ "$(date +%s)" -lt "$release_deadline" ] || return 1
+        usleep 100000 || return 1
+    done
 }
 
 stop_bridge()
@@ -159,9 +248,13 @@ cleanup()
             record_handoff 'Could not restore stock screensaver.'
         fi
         record_handoff 'Requesting stock GUI startup.'
-        if start lab126_gui; then
+        if bounded_stock 150 start lab126_gui; then
             framework_stopped=no
             record_handoff 'Stock GUI startup accepted.'
+            if ! restore_home; then
+                record_handoff 'Could not activate Kindle Home; recovery files retained.'
+                return
+            fi
             if [ "$started_from_scriptlet" = 1 ]; then
                 restore_scriptlet_home
             fi
@@ -180,7 +273,8 @@ cleanup()
 }
 terminate()
 {
-    if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || :; fi
+    # The EXIT cleanup sends TERM and waits for the checkpoint. Sending it
+    # here too can interrupt a save with a second signal during recovery.
     exit 143
 }
 trap cleanup EXIT
@@ -238,6 +332,11 @@ else
     exit 1
 fi
 trap terminate INT TERM
+
+if ! release_overlays; then
+    echo 'Could not release stock screen overlays; Kobalt was not started.' >&2
+    exit 1
+fi
 
 record_handoff 'Launching Kobalt.'
 
