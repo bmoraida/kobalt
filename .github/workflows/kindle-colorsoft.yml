@@ -1,0 +1,93 @@
+name: Kindle Colorsoft package
+
+# Personal build: runs on pushes to kindle or when started manually.
+on:
+  push:
+    branches: [kindle]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kindle-colorsoft
+  cancel-in-progress: false
+
+env:
+  CONTAINER_ENGINE: docker
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # The KPM version comes from the first-parent commit count, which
+      # platforms/source-info.cmake only computes for a full clone.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Cache compiled dependencies
+        uses: actions/cache@v5
+        with:
+          path: build/dependency-cache
+          key: kindle-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('platforms/sdk-image.sh', 'dependencies/**/*') }}
+
+      # build.sh runs with --pull=never, so the pinned SDK must already be local.
+      - name: Pull the pinned Kindle SDK
+        run: docker pull "$(sh platforms/sdk-image.sh kindle)"
+
+      - name: Build the Colorsoft package
+        run: bash platforms/kindle/build.sh colorsoft
+
+      # The stock Colorsoft firmware (about 470 MB) is downloaded once and
+      # kept in the fixture folder; cache it so later runs skip the download.
+      - name: Cache the firmware runtime fixture
+        uses: actions/cache@v5
+        with:
+          path: build/kindle-colorsoft-sdk
+          key: kindle-runtime-v1-${{ runner.os }}-${{ hashFiles('platforms/kindle/target.sh', 'platforms/kindle/sdk/**/*') }}
+
+      - name: Prepare the firmware runtime
+        run: bash platforms/kindle/sdk/prepare-runtime.sh colorsoft
+
+      - name: Verify the package
+        run: bash platforms/kindle/verify-package.sh colorsoft
+
+      - name: Read the package version
+        id: version
+        run: |
+          version=$(tar -xOf build/kindle-colorsoft/Kobalt-Kindle-experimental.kpkg manifest.json \
+            | python3 -c 'import json,sys; print(".".join(map(str, json.load(sys.stdin)["version"])))')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Built Kobalt $version" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kobalt-kindle-colorsoft-${{ steps.version.outputs.version }}
+          path: |
+            build/kindle-colorsoft/Kobalt-Kindle-experimental.kpkg
+            build/kindle-colorsoft/Kobalt-Kindle-experimental.kpkg.sha256
+            build/kindle-colorsoft/Kobalt-Kindle-experimental.zip
+            build/kindle-colorsoft/Kobalt-Kindle-experimental.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(
+            build/kindle-colorsoft/Kobalt-Kindle-experimental.kpkg
+            build/kindle-colorsoft/Kobalt-Kindle-experimental.kpkg.sha256
+            build/kindle-colorsoft/Kobalt-Kindle-experimental.zip
+            build/kindle-colorsoft/Kobalt-Kindle-experimental.zip.sha256
+          )
+          notes="Automated Kindle Colorsoft build \`${{ steps.version.outputs.version }}\` from commit \`${GITHUB_SHA::8}\`."
+          if gh release view kindle-colorsoft >/dev/null 2>&1; then
+            gh release edit kindle-colorsoft --target "$GITHUB_SHA" --title "Kindle Colorsoft (${{ steps.version.outputs.version }})" --notes "$notes"
+            gh release upload kindle-colorsoft "${files[@]}" --clobber
+          else
+            gh release create kindle-colorsoft "${files[@]}" --target "$GITHUB_SHA" --prerelease --title "Kindle Colorsoft (${{ steps.version.outputs.version }})" --notes "$notes"
+          fi
