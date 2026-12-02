@@ -59,6 +59,8 @@ enum class SettingsPage {
     Kosync,
     // Shown only in debug mode, after About.
     Debug,
+    // Shown when the host can exit Kobalt, at the end of the rail.
+    Exit,
     // Zen mode's own page. It has no tab: the rail is hidden in Zen mode.
     Zen,
     Theming
@@ -86,7 +88,7 @@ struct SettingsPanelInputs
     bool wifiPowerSaverSupported = false;
     bool wifiControlSupported = false;
     bool readerStandbySupported = false;
-    // The host can exit Kobalt: Settings adds an Exit tile under About.
+    // The host can exit Kobalt: Settings adds an Exit section under About.
     bool exitSupported = false;
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updateChannel;
@@ -211,10 +213,6 @@ public:
     ui::DescribedOption *hideBookOnSleepOption = nullptr;
     QStackedWidget *settingsPages = nullptr;
     QVector<QPushButton *> settingsTabButtons;
-    // An action tile below About, not a page. Null when the host cannot exit.
-    QPushButton *exitTab = nullptr;
-    // Every tile in the rail, in order: the section tabs, then Exit.
-    QVector<QPushButton *> railButtons() const;
     ui::CaptionButton *disabledFeaturesButton = nullptr;
     QJsonObject featurePreferences;
     void showDisabledFeatures();
@@ -263,7 +261,7 @@ public:
     ui::DescribedOption *bionicOption = nullptr;
     ui::CaptionButton *refreshButton = nullptr, *refreshStrengthButton = nullptr;
     ui::CaptionButton *resetDefaults = nullptr, *resetPresets = nullptr, *resetBook = nullptr;
-    QPushButton *openAcknowledgments = nullptr, *debugProgress = nullptr;
+    QPushButton *openAcknowledgments = nullptr, *debugProgress = nullptr, *exitButton = nullptr;
     DictionariesPage *dictionaries = nullptr;
     KosyncPage *kosync = nullptr;
     KosyncScheduleEditor kosyncSchedule;
@@ -305,6 +303,7 @@ private:
     void buildTheming();
     void buildAbout();
     void buildDebug(QWidget *debugPage);
+    void buildExit(QWidget *exitPage);
     void buildZen();
     int fitZenLeave(bool shown, bool landscape);
     bool zen = false;

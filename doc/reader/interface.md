@@ -10,7 +10,7 @@ The reader's return control combines the arrow and optically centered title in o
 ## Reading menu and Navigate
 
 - The reading menu has Chapters, Navigate, Text, Layout, Light and Stats tabs. Search is in the top toolbar.
-- In the personal Kindle build, **Exit Kobalt** is the last tile in the Settings rail, under Sync and About, and a row at the end of the Settings list on a short window. It saves progress and returns to Kindle Home. The reading menu has no exit row. **Library** in the top toolbar returns to Kobalt’s Library. The reading menu’s Wi-Fi icon pulses during connection attempts.
+- In the personal Kindle build, **Exit Kobalt** is the last tile in the Settings rail, under Sync and About, and a row at the end of the Settings list on a narrow window. Selecting it opens the Exit Kobalt section, whose **Exit Kobalt** button saves progress and returns to Kindle Home. The reading menu has no exit row. **Library** in the top toolbar returns to Kobalt’s Library. The reading menu’s Wi-Fi icon pulses during connection attempts.
 - Navigate shows the current page and its neighbors above the book-position bar. Tapping outside the thumbnails keeps them visible. In Minimal and Standard, tapping Navigate again closes the Navigate view and leaves the reading menu open. Tapping the middle thumbnail opens that page and closes the controls. Selecting another tab leaves Navigate.
 - Controls > Reading menu > Default menu style lists Minimal (default), Standard, Navigate Mode and Stats Mode, in that order.
   - Minimal keeps the toolbar, tabs and available reading actions. Standard adds the book progress panel.

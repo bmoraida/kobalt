@@ -697,6 +697,7 @@ void Reader::showSettingsPage(SettingsPage section)
         break;
     case SettingsPage::Dictionaries:
     case SettingsPage::About:
+    case SettingsPage::Exit:
         break;
     }
 }

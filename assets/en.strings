@@ -1197,6 +1197,7 @@
 "sleep.place_bottom" = "Bottom";
 "settings.about" = "About";
 "settings.debug" = "Debug";
+"settings.exit_description" = "Save reading progress and close Kobalt.";
 "debug.section_caches" = "Caches";
 "debug.evict_cache" = "Evict book cache";
 "debug.evict_cache_description" = "Remove the parsed copy and the pages of this book, then close it. Your place, bookmarks and annotations stay.";

@@ -22,7 +22,7 @@ On Kindle, System also includes Wireless → Airplane mode. It switches the stoc
   - Choosing one opens its page at full width, with the section name as the title and a back cell in place of the close cell; back returns to the list.
   - Settings opens on the list; a section that is open when the window turns narrow stays open.
 - A window shorter than 3.4 inches keeps the rail but puts each icon beside its label, so every section fits its height.
-- The personal Kindle build adds **Exit Kobalt** as the last rail tile, under Sync and About. It opens no section: it saves progress, closes Kobalt and returns to Kindle Home. In a list it has no chevron.
+- The personal Kindle build adds **Exit Kobalt** as the last rail tile, under Sync and About. Selecting it opens the Exit Kobalt section with an **Exit Kobalt** button that saves progress, closes Kobalt and returns to Kindle Home.
 - Complete rows stay together where they fit, and section headings stay with their first option.
   - Content taller than one page continues on the next page. Previous is disabled on the first page and Next on the last page. Short tabs hide the pager. Changing tabs starts at the first page.
   - Resizing keeps the current page when it remains available.

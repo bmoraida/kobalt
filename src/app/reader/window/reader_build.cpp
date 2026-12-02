@@ -1766,9 +1766,6 @@ void Reader::buildSettings(QWidget *parent)
         appearanceEdit.request(AppearanceDestination::Reading);
         applySettings();
     });
-    if (settings->exitTab)
-        connect(settings->exitTab, &QPushButton::clicked, this, services.exitApplication,
-                Qt::QueuedConnection);
     settings->showDictionaries(services.downloadableDictionaries
                                && !(services.devicePreview && services.devicePreview()));
     settings->showPowerManagement(wifiPowerSaverVisible());
@@ -2214,6 +2211,12 @@ void Reader::connectSettingsPage(SettingsPage section)
     }
     case SettingsPage::Debug: {
         buildDebugSettings();
+        break;
+    }
+    case SettingsPage::Exit: {
+        if (settings->exitButton && services.exitApplication)
+            connect(settings->exitButton, &QPushButton::clicked, this, services.exitApplication,
+                    Qt::QueuedConnection);
         break;
     }
     case SettingsPage::About: {

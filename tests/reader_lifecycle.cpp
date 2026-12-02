@@ -961,6 +961,53 @@ private slots:
         QVERIFY2(!dialog, "The detached confirmation still refers to the deleted Settings panel");
     }
 
+    // Exit Kobalt opens its own section page and exits only from that page's button.
+    void settingsExitRequiresPageButton()
+    {
+        QWidget unsupportedHost;
+        reader::SettingsPanel withoutExit(&unsupportedHost, {});
+        auto *hiddenTab = withoutExit.findChild<QPushButton *>("settingsExit");
+        QVERIFY(hiddenTab && hiddenTab->isHidden() && !hiddenTab->isEnabled());
+
+        QWidget window;
+        window.resize(ui::px(1072), ui::px(1448));
+        reader::SettingsPanelInputs inputs;
+        inputs.exitSupported = true;
+        reader::SettingsPanel settings(&window, inputs);
+        settings.refitRequested = [&] { settings.fitContent(window.size()); };
+        int exitCount = 0;
+        settings.pageBuilt = [&](reader::SettingsPage page, QWidget *) {
+            if (page == reader::SettingsPage::Exit && settings.exitButton)
+                QObject::connect(settings.exitButton, &QPushButton::clicked, &window,
+                                 [&] { ++exitCount; });
+        };
+        settings.resize(window.size());
+        settings.fitContent(window.size());
+        window.show();
+        settings.show();
+        auto *exitTab = settings.findChild<QPushButton *>("settingsExit");
+        QVERIFY(exitTab && exitTab->isVisible() && exitTab->isEnabled());
+        exitTab->click();
+        settings.fitContent(window.size());
+        QCOMPARE(settings.settingsPages->currentIndex(), int(reader::SettingsPage::Exit));
+        QCOMPARE(exitCount, 0);
+        auto *confirm = settings.findChild<QPushButton *>("settingsConfirmExit");
+        QVERIFY(confirm && confirm->isVisible());
+        confirm->click();
+        QCOMPARE(exitCount, 1);
+
+        // Narrow screens open Exit Kobalt as a full-width section with Back.
+        window.resize(ui::px(720), ui::px(1440));
+        settings.resize(window.size());
+        settings.fitContent(window.size());
+        auto *back = settings.findChild<QPushButton *>("settingsBack");
+        QVERIFY(back && back->isVisible());
+        back->click();
+        settings.fitContent(window.size());
+        QVERIFY(!back->isVisible());
+        QCOMPARE(exitCount, 1);
+    }
+
     void settingsChoiceSheetReusesRows()
     {
         QWidget window;
