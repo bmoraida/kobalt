@@ -28,6 +28,7 @@ namespace kobalt::library {
 class AboutScreen;
 class BookPages;
 class FolderPage;
+class HostPage;
 class SortSheet;
 
 // The Android and desktop library. It draws in device pixels on the reader's
@@ -63,11 +64,7 @@ public:
     void setWordsDirectory(const QString &directory);
 
     // The host supplies the current settings when the reader returns to the Library.
-    void setReaderPreferences(const QJsonObject &preferences)
-    {
-        savedPreferences = preferences;
-        preferencesRead = true;
-    }
+    void setReaderPreferences(const QJsonObject &preferences);
 
     const QJsonObject &readerPreferences();
     // The Library book a saved word came from, found by its path first and
@@ -86,6 +83,23 @@ public:
     std::function<QStringList()> resourceFolderLabels;
     std::function<void(int kind, bool clear)> chooseResourceFolder;
 
+    struct HostAction
+    {
+        QString title, detail, name;
+        std::function<void()> run;
+    };
+
+    void setHostActions(QVector<HostAction> actions);
+    void showHostPage(const QString &title, const QVector<HostAction> &actions,
+                      std::function<void()> back, bool keepPage = false);
+    void closeHostPage();
+    void editHostText(const QString &title, const QString &value, bool secret,
+                      std::function<void(QString)> submit);
+    void addHostToggles(std::function<void(bool)> darkChanged, std::function<void()> wifiChanged);
+    void setHostWifi(bool enabled, bool connected, int strength);
+    void showCoverLabels();
+    std::function<void(const QString &key)> deleteBook;
+
 protected:
     void resizeEvent(QResizeEvent *) override;
     void hideEvent(QHideEvent *) override;
@@ -96,9 +110,13 @@ private:
     const QString fixedBookFolder;
     std::function<QString(const QString &)> coverPath;
     ui::CellButton *search, *more, *closeSearch;
+    ui::WifiIndicator *hostWifi = nullptr;
+    ui::CellButton *hostDark = nullptr;
     QVector<ui::CellButton *> modes;
     QLineEdit *query;
     std::unique_ptr<KeyboardController> keyboard;
+    KeyboardFactory hostKeyboardFactory;
+    std::unique_ptr<KeyboardController> hostKeyboard;
     ui::CaptionDropdown *sort;
     ui::LoadingIndicator *progress;
     BookPages *pages;
@@ -107,6 +125,8 @@ private:
     SortSheet *sortSheet = nullptr;
     ui::ActionMenu *moreSheet = nullptr;
     FolderPage *folderPage = nullptr;
+    HostPage *hostPage = nullptr;
+    QVector<HostAction> hostActions;
     AboutScreen *about = nullptr;
     std::unique_ptr<SavedWords> savedWords;
     QString savedWordsDirectory;
@@ -128,7 +148,7 @@ private:
     void showBookMenu(const QString &key);
     void showMoreSheet();
     void showMenu(ui::ActionMenu *menu, const char *name);
-    void confirmRemove(const QString &key);
+    void confirmRemove(const QString &key, bool deleteFile = false);
     void showFolders();
     void showResourceFolders();
     void showAbout();

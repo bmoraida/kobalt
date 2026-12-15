@@ -75,7 +75,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - Same screen for sleep and power off is on by default. Turn it off to edit a separate power-off screen with the Sleeping and Powered off buttons. Charging uses the sleeping screen.
   - A Custom screen with a hidden book keeps its status over the neutral background and leaves out its wallpaper and PNG.
 
-- On Kobo and Tolino, put PNG and JPEG wallpapers in `.adds/kobalt/wallpapers` on the device. Kindle has no wallpaper folder or wallpaper help button.
+- On Kobo and Tolino, put PNG and JPEG wallpapers in `.adds/kobalt/wallpapers` on the device. On Kindle, choose a folder in **Library → More → Sleep wallpapers**. The default is `kobalt-wallpapers` on USB storage.
   - The question button in the editor's header explains this. Kobalt records the previous value when it adds its folder. Uninstall restores that value if the setting still matches what Kobalt wrote.
   - Kobalt adds `.adds/kobalt` to Nickel's `ExcludeSyncFolders` setting when it starts, so these images and the PNGs for PNG over text stay out of My Books. It keeps any exclusion that is already set, and does nothing when that already covers `.adds/kobalt`.
   - Removing Kobalt takes its part out again. The Background row has one stop for each file and a Random wallpaper stop before them. Random picks a file at random again after each wake, which can be the same one.

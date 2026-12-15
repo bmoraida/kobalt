@@ -37,6 +37,9 @@ public:
     void request(const QByteArray &method, const QString &path, const QUrl &server,
                  const QString &username, const QByteArray &key, const QJsonObject &body,
                  Response done, bool retryTransient = true);
+    using RawResponse = std::function<void(int, QByteArray, QString)>;
+    void requestStoryteller(const QUrl &url, const QByteArray &key, const QByteArray &body,
+                            const QByteArray &contentType, qint64 limit, RawResponse done);
 
     using Discovery = std::function<void(const QUrl &, const QString &system)>;
     void discoverServer(const QUrl &server, Discovery done);

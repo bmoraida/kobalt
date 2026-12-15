@@ -152,9 +152,26 @@ set(archive "${BUILD}/${archive_name}")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${stage}/archive.zip" --format=zip
     "--mtime=2000-01-01 00:00:00 UTC" ${members}
     WORKING_DIRECTORY "${stage}" COMMAND_ERROR_IS_FATAL ANY)
+include("${CMAKE_CURRENT_LIST_DIR}/kpm-version.cmake")
+kobalt_kindle_kpm_version("${version}" "${build_number}")
+set(description "Unofficial Kindle build ${version}")
+set(hooks "${root}/src/hosts/kindle/kpm")
+configure_file("${hooks}/manifest.json.in" "${stage}/manifest.json" @ONLY)
+foreach(script install.sh uninstall.sh launch.sh)
+    configure_file("${hooks}/${script}" "${stage}/${script}" COPYONLY)
+endforeach()
+configure_file("${stage}/documents/Kobalt.sh" "${stage}/scriptlets/Kobalt.sh" COPYONLY)
+set(kpm_name Kobalt-Kindle-experimental.kpkg)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar czf "${stage}/archive.kpkg"
+    "--mtime=2000-01-01 00:00:00 UTC"
+    manifest.json install.sh uninstall.sh launch.sh scriptlets kobalt Kobalt-build.json
+    WORKING_DIRECTORY "${stage}" COMMAND_ERROR_IS_FATAL ANY)
 file(RENAME "${stage}/archive.zip" "${archive}")
 file(SHA256 "${archive}" digest)
 file(WRITE "${archive}.sha256" "${digest}  ${archive_name}\n")
+file(RENAME "${stage}/archive.kpkg" "${BUILD}/${kpm_name}")
+file(SHA256 "${BUILD}/${kpm_name}" kpm_digest)
+file(WRITE "${BUILD}/${kpm_name}.sha256" "${kpm_digest}  ${kpm_name}\n")
 execute_process(COMMAND "${CMAKE_COMMAND}" "-DPATHS=${stage}" -P "${root}/cmake/cleanup.cmake"
     COMMAND_ERROR_IS_FATAL ANY)
 message(STATUS "Experimental Kindle package: ${archive}")

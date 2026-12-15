@@ -21,6 +21,8 @@ public:
 
     void invalidateLayout() { dirty = true; }
 
+    void showCoverLabels() { coverLabels = dirty = true; }
+
     bool isList() const { return view == View::List; }
 
     bool listNeedsPager(QSize screen, int availableHeight) const;
@@ -61,6 +63,7 @@ private:
     QString emptyText;
     // Home starts its covers at the top and shows each book's percentage.
     bool home = false;
+    bool coverLabels = false;
     // The book under a press, drawn pressed until the press ends or moves away.
     QString highlighted;
     std::function<QString(const QString &)> coverPath;

@@ -9,6 +9,14 @@
 namespace kobalt::kosync {
 QUrl serverUrl(const QString &text);
 QString loginError(const QString &server, const QString &username, const QString &password);
+
+struct StorytellerCatalog
+{
+    QUrl url;
+    QByteArray authorization;
+};
+
+StorytellerCatalog readStorytellerCatalog(const QString &accountPath);
 // Pauses automatic syncs for the whole process, so a performance run never
 // reaches the network. The saved setting and manual syncs are unchanged.
 void pauseAutomatic(bool paused);
@@ -43,6 +51,8 @@ public:
     QString serverSystemLabel() const;
 
     QString deviceId() const { return deviceId_; }
+
+    QString progressDeviceId() const;
 
     QString deviceName() const { return deviceName_.isEmpty() ? defaultDeviceName_ : deviceName_; }
 
@@ -94,10 +104,18 @@ public:
     void cancel();
     void pull(const QByteArray &document, std::function<void(Progress, QString)> done,
               bool retryTransient = true);
+    void pull(const QByteArray &document, const Metadata &metadata,
+              std::function<void(Progress, QString)> done, bool retryTransient = true);
     void push(const QByteArray &document, const Progress &progress, const Metadata &metadata,
               Done done);
 
 private:
+    void findStorytellerBook(const QByteArray &document, const Metadata &metadata, Done done);
+    void searchStorytellerBook(const QByteArray &document, const Metadata &metadata,
+                               const QStringList &terms, int index, Done done);
+    QUrl storytellerProgressUrl() const;
+    QByteArray matchedDocument_;
+    QString matchedBook_, matchedFormat_;
     void queueServerSystem();
     void loginAt(const QUrl &server, const QString &system, const QString &username,
                  const QString &password, Done done);

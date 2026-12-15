@@ -89,6 +89,7 @@ constexpr FeatureOption featureOptions[] = {
     { features::Bookmarks, "features.bookmarks", ui::ControlIcon::Bookmark },
     { features::HighlightLinks, "features.highlight_links", ui::ControlIcon::Link },
     { features::Words, "features.words", ui::ControlIcon::Note },
+    { features::WifiSwitch, "features.wifi_switch", ui::ControlIcon::WifiHigh },
 };
 static_assert(sizeof(featureOptions) / sizeof(*featureOptions)
                       == sizeof(features::keys) / sizeof(*features::keys),
@@ -424,17 +425,18 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     auto *tabGroup = new QButtonGroup(this);
     const char *tabNames[] = { "settingsDisplay", "settingsControls",     "settingsDefaults",
                                "settingsStyling", "settingsDictionaries", "settingsSystem",
-                               "settingsAbout",   "settingsKosync",       "settingsDebug" };
+                               "settingsAbout",   "settingsKosync",       "settingsDebug",
+                               "settingsExit" };
     const ui::ControlIcon tabIcons[] = { ui::ControlIcon::Display,      ui::ControlIcon::Swipe,
                                          ui::ControlIcon::Undo,         ui::ControlIcon::Styling,
                                          ui::ControlIcon::Dictionaries, ui::ControlIcon::System,
                                          ui::ControlIcon::About,        ui::ControlIcon::Sync,
-                                         ui::ControlIcon::Debug };
+                                         ui::ControlIcon::Debug,        ui::ControlIcon::Close };
     const QStringList tabs = { strings::get("settings.display"),  strings::get("settings.controls"),
                                strings::get("settings.defaults"), strings::get("settings.styling"),
                                strings::get("settings.lookup"),   strings::get("settings.system"),
                                strings::get("settings.about"),    strings::get("kosync.title"),
-                               strings::get("settings.debug") };
+                               strings::get("settings.debug"),    strings::get("reader.exit") };
     for (int index = 0; index < tabs.size(); ++index) {
         auto *button = new ui::TabButton(tabs[index], tabIcons[index], this);
         button->setObjectName(tabNames[index]);
@@ -463,7 +465,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
             settingsTabs->setStretch(index, 0);
         }
         // Debug mode shows it; see showDebug().
-        if (index == int(SettingsPage::Debug)) {
+        if (index == int(SettingsPage::Debug) || index == int(SettingsPage::Exit)) {
             button->setEnabled(false);
             button->hide();
         }
@@ -558,6 +560,30 @@ void SettingsPanel::ensurePage(SettingsPage page)
         };
         debugPage.connectionsChanged = [this](bool shown) { setConnectionsShown(shown); };
         break;
+    case SettingsPage::Exit: {
+        auto *rows = new QVBoxLayout(content);
+        rows->setContentsMargins(chrome::inset, chrome::inset, chrome::inset, chrome::inset);
+        auto *description =
+                new ui::InterfaceLabel(strings::get("settings.kindle_exit_description"), content);
+        description->setWordWrap(true);
+        ui::setTreeLook(description, ui::looks::font(chrome::labelText));
+        rows->addWidget(description);
+        auto *confirm = new ui::Button(content);
+        confirm->setText(strings::get("reader.exit"));
+        confirm->setObjectName("settingsExitConfirm");
+        ui::setLook(confirm,
+                    ui::looks::font(chrome::labelText)
+                            .fixedHeight(chrome::actionHeight)
+                            .filled(ui::Tone::Ink)
+                            .inked(ui::Tone::Paper));
+        rows->addWidget(confirm);
+        rows->addStretch();
+        connect(confirm, &QPushButton::clicked, this, [this] {
+            if (inputs.exitApplication)
+                QTimer::singleShot(0, this, inputs.exitApplication);
+        });
+        break;
+    }
     case SettingsPage::Zen:
         zenPage.build(content, optionsColumn, headingLayout, closeButton, widgetCreated);
         break;
@@ -609,6 +635,10 @@ void SettingsPanel::bindReader(const SettingsPanelInputs &readerInputs,
     if (kosync)
         kosync->detach();
     inputs = readerInputs;
+    auto *exitTab = settingsTabButtons[int(SettingsPage::Exit)];
+    exitTab->setVisible(bool(inputs.exitApplication));
+    exitTab->setEnabled(bool(inputs.exitApplication));
+    fitRail();
     bindPage = std::move(binding);
     // A binding can build another page. ensurePage binds that page itself.
     const auto existing = pageStates;
@@ -2481,7 +2511,8 @@ void SettingsPanel::updateFeatureOptions()
 {
     QStringList hidden;
     for (const auto &entry : featureOptions)
-        if (!features::enabled(featurePreferences, entry.feature))
+        if ((entry.feature != features::WifiSwitch || inputs.wifiMenuSwitch)
+            && !features::enabled(featurePreferences, entry.feature))
             hidden.append(strings::get(entry.label));
     const bool navigate = features::enabled(featurePreferences, features::Navigate);
     systemPage.showFeatures(hidden, features::enabled(featurePreferences, features::Words));
@@ -2513,6 +2544,8 @@ void SettingsPanel::showDisabledFeatures()
     QVector<ui::DescribedOption *> options;
     ui::DescribedOption *stats = nullptr, *activity = nullptr;
     for (const auto &entry : featureOptions) {
+        if (entry.feature == features::WifiSwitch && !inputs.wifiMenuSwitch)
+            continue;
         const auto *key = features::keys[entry.feature];
         auto description = strings::get((QByteArray(entry.label) + "_description").constData());
         if (entry.feature == features::Kosync) {

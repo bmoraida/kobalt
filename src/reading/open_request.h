@@ -47,5 +47,6 @@ struct OpenRequest
     bool keepPosition = false;
     // Only the standalone last-book record needs a thumbnail.
     bool captureThumbnail = false;
+    bool needSyncEdition = false;
 };
 } // namespace kobalt

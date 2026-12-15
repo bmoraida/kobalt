@@ -324,5 +324,27 @@ void ScreenshotTests::library()
         start->showLibraryError("This EPUB could not be opened. Choose another book or try again.");
         QTRY_VERIFY(view->findChild<QPushButton *>("libraryNoticeOk")->isVisible());
         QVERIFY(capture(fixture, name + "-opening-error"));
+        if (reading) {
+            press("libraryNoticeOk");
+            view->setHostActions({
+                    { "Catalog", {}, "libraryMoreCatalog", [] {} },
+                    { "Storyteller",
+                      {},
+                      "libraryMoreStoryteller",
+                      [view] {
+                          view->showHostPage(
+                                  "Storyteller",
+                                  { { "Download folder", "Books", "libraryCatalogFolder", [] {} },
+                                    { "Trevelyan's Type Tester", "Trevelyan", "libraryCatalogRow0",
+                                      [] {} } },
+                                  [view] { view->closeHostPage(); });
+                      } },
+            });
+            press("libraryMore");
+            QVERIFY(capture(fixture, name + "-kindle-more"));
+            press("libraryMoreStoryteller");
+            QVERIFY(capture(fixture, name + "-storyteller"));
+            press("libraryHostBack");
+        }
     }
 }

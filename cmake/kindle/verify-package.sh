@@ -55,6 +55,7 @@ if [[ $# == 2 && $1 == --runtime ]]; then
     image=$(bash "$root/cmake/kindle/sdk/prepare-runtime-image.sh")
     exec docker run --rm --pull=never --init \
         --label kobalt.purpose=kindle-userspace-check \
+        --tmpfs "/work/build/$target/test-tmp:exec,mode=1777" \
         -v "$2:/archive:ro" -v "$root:/work" -e KOBALT_KINDLE_TARGET="$target" -v "$root/build/$target-sdk:/fixture" \
         --workdir /work "$image" bash /work/cmake/kindle/verify-package.sh --inside
 fi

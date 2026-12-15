@@ -545,6 +545,39 @@ int main(int argc, char **argv)
                         && QDir(profile + "/library-covers").entryList(QDir::Files).isEmpty(),
                 "A late scan restored a removed folder's book or cover");
     }
+    // A downloaded book can arrive during a folder scan. Importing it must
+    // leave the folder and reading progress intact when it is already indexed.
+    {
+        const auto profile = root.filePath("download-import");
+        const auto shelf = root.filePath("download-shelf");
+        const auto path = shelf + "/download.epub";
+        const auto invalid = root.filePath("invalid-download.epub");
+        write(path, epub("Downloaded entry", "", true));
+        write(invalid, "not an EPUB");
+        Store store(profile, std::make_shared<LocalSource>());
+        store.addFolder({ shelf, "Downloads" });
+        int imports = 0;
+        store.importBook(path, [&](bool added) { imports += added ? 1 : -1; });
+        store.importBook(path, [&](bool added) { imports += added ? 1 : -1; });
+        bool rejected = false;
+        store.importBook(invalid, [&](bool added) { rejected = !added; });
+        QElapsedTimer elapsed;
+        const auto drain = [&] {
+            elapsed.restart();
+            while (store.scanning() && elapsed.elapsed() < 10000)
+                QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+            require(!store.scanning(), "Download import did not finish");
+        };
+        drain();
+        require(imports == 2 && rejected && !store.index().books.contains(invalid),
+                "Download imports reported the wrong results");
+        store.setProgress(path, 54, false);
+        store.importBook(path);
+        drain();
+        const auto imported = store.index().books.value(path);
+        require(imported.folder == shelf && imported.percent == 54,
+                "Download import lost the book's folder or reading progress");
+    }
     // Imported books can share a cover name. Keep it until the last reference goes.
     {
         const auto profile = root.filePath("shared-legacy-cover");

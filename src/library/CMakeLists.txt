@@ -10,3 +10,9 @@ set_target_properties(kobalt_library PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT
 target_link_libraries(kobalt_library
     PUBLIC ${qt_gui} kobalt_storage
     PRIVATE ${qt}::Sql kobalt_publication kobalt_support)
+if(KOBALT_TARGET STREQUAL "kindle" OR KOBALT_TARGET STREQUAL "desktop")
+    target_sources(kobalt_library PRIVATE
+        opds/browser.cpp opds/browser.h opds/client.cpp opds/client.h opds/feed.cpp)
+    target_link_libraries(kobalt_library PRIVATE ${qt}::Network)
+    set_target_properties(kobalt_library PROPERTIES AUTOMOC ON)
+endif()

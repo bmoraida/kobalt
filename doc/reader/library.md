@@ -1,6 +1,6 @@
 # Library
 
-The library is the starting screen on Android and in the desktop app.
+The library is the starting screen on Android, Kindle and the desktop app.
 
 - It shows books in the folders the user adds and books opened individually, including external Open With requests. Closing a book returns to the library. On PocketBook, the Applications tile opens PocketBook integration when Standalone Mode is off. Select Kobalt as the default EPUB reader to open books from PocketBook, or turn on Standalone Mode to browse Kobalt’s Library. Select Finish to save the default reader and exit Kobalt. Select Continue for Standalone Mode to open Kobalt’s Library. Standalone Mode keeps the current EPUB association. Open More > PocketBook integration in Kobalt’s Library to switch back to the PocketBook Library. To restore the previous EPUB readers, turn off Use Kobalt as the default EPUB reader in the reader’s System settings. An EPUB selected in PocketBook Home or Library opens directly in the reader in either mode. Closing that book exits to PocketBook. On Kobo the library appears only in [Standalone Mode](#kobo-standalone-mode); otherwise Nickel shows the books.
 
@@ -14,6 +14,9 @@ The library is the starting screen on Android and in the desktop app.
   - A missing date forces a fresh copy.
 
 - On the Mac, File → Add Library Folder also adds a folder. The Folders screen pages long folder lists and the controls below them. Its arrows and hardware page buttons wrap between pages.
+
+- On Kindle, Add folder scans the selected storage folder and its subfolders. Open a single book adds one EPUB and opens it. The header has Dark mode and Wi-Fi switches, and the cover views show author and series. Long-press a book and choose **Delete book** to remove the file while keeping its saved reading progress and annotations.
+  - **More → Catalog** opens a configured OPDS feed. **More → Storyteller** opens the catalog for the account saved under **Settings → Sync** and shows EPUB downloads. Both catalogs use the same download folder.
 
 - The header shows Library and the number of books, with Search and More cells.
   - The Library is the root screen and has no Back cell. Below it, the sort caption opens the sort and filter choices, and three cells switch between the views: Home, List and Cover grid.

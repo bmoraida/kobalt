@@ -223,6 +223,7 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
     opening.nativeLocation = nativeLocation;
     opening.exactHostPassage = std::move(request.exactHostPassage);
     opening.needPackagePath = request.needPackagePath;
+    opening.needSyncEdition = request.needSyncEdition;
     opening.localFallbackPosition = std::move(request.localFallbackPosition);
     opening.lease = lease;
     opening.factory = factory;
@@ -260,6 +261,8 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
         auto output = runOpening(opening);
         EngineScheduler::deliver([guard, result = std::move(output.frame), outcome = output.outcome,
                                   digest = output.digest, syncDigest = output.syncDigest, identity,
+                                  identifiers = std::move(output.syncIdentifiers),
+                                  hasMediaOverlays = output.hasMediaOverlays,
                                   savedMatches = output.savedMatches, finished, lease, job,
                                   customPins = std::move(output.customPins)]() mutable {
             if (!guard) {
@@ -268,7 +271,8 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
             guard->completeFrameMarkup(
                     std::move(result), job, lease,
                     [guard, outcome, digest, syncDigest, identity, savedMatches, finished, lease,
-                     job, customPins](ReaderFrame result) mutable {
+                     job, customPins, identifiers = std::move(identifiers),
+                     hasMediaOverlays](ReaderFrame result) mutable {
                         if (!guard || !guard->scheduler.matches(job, lease))
                             return;
                         if (!lease || lease->revoked()) {
@@ -289,6 +293,9 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
                         guard->desired = result.state;
                         guard->fingerprint = digest;
                         guard->syncDigest_ = outcome.ready() ? syncDigest : QByteArray();
+                        guard->syncIdentifiers_ =
+                                outcome.ready() ? std::move(identifiers) : QStringList();
+                        guard->syncMediaOverlays_ = outcome.ready() && hasMediaOverlays;
                         if (!outcome.ready()) {
                             guard->syncFilenameDigest_.clear();
                             guard->syncFilename_.clear();

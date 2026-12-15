@@ -274,7 +274,8 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                 state.local.position = session->state().value("position").toString();
                 state.local.percentage = percentage();
                 state.metadata = { session->syncFilename(), session->title().trimmed(),
-                                   session->author().trimmed() };
+                                   session->author().trimmed(), session->syncIdentifiers(),
+                                   session->syncMediaOverlays() };
                 const bool hidden = lifecycle.hidden || lifecycle.suspended()
                         || (!surface.isVisible() && !openingNotice);
                 const bool waiting = book.pendingProgress() || book.deviceTransition()
@@ -312,6 +313,8 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     openingGrace.stop();
                     presentationReady = {};
                     hideOpening();
+                    if (page->notice == strings::get("kosync.quiet_check_status"))
+                        page->notice.clear();
                     break;
                 case Coordinator::EventKind::FinalStarted:
                     hideOpening();
@@ -587,8 +590,8 @@ void KosyncController::preparePresentation(std::function<void(bool)> finished)
 {
     if (brand == ReaderBrand::PocketBook || syncStarted || book.usesNativeCloudSync()
         || !client->signedIn() || !automatic() || !client->schedule().onOpen
-        || book.pendingProgress() || book.deviceTransition() || session->pages() <= 0
-        || session->temporaryTypography()) {
+        || client->schedule().quietOpen || book.pendingProgress() || book.deviceTransition()
+        || session->pages() <= 0 || session->temporaryTypography()) {
         finished(true);
         return;
     }
@@ -644,11 +647,10 @@ void KosyncController::synchronize(bool interactive)
         || (!interactive && callbacks.menuVisible()))
         return;
     const bool opening = !syncStarted && !interactive;
+    const bool woke = opening && std::exchange(waking, false);
     // Opening and waking each have their own switch. A skipped one still
     // counts as started, so periodic syncs and Sync now continue as usual.
-    if (opening
-        && !(std::exchange(waking, false) ? client->schedule().onSleepWake
-                                          : client->schedule().onOpen)) {
+    if (opening && !(woke ? client->schedule().onSleepWake : client->schedule().onOpen)) {
         syncStarted = true;
         // The interval starts now, so the first page does not do the skipped sync.
         submitted = intervalClock.elapsed();
@@ -659,8 +661,14 @@ void KosyncController::synchronize(bool interactive)
         return;
     syncStarted = true;
     submitted = intervalClock.elapsed();
-    if (opening && brand != ReaderBrand::PocketBook)
-        showOpening();
+    if (opening && brand != ReaderBrand::PocketBook) {
+        if (!client->schedule().quietOpen)
+            showOpening();
+        else if (page->notice.isEmpty()) {
+            page->notice = strings::get("kosync.quiet_check_status");
+            callbacks.refresh();
+        }
+    }
     using Connection = kosync::SyncCoordinator::Connection;
     const auto connection = interactive ? Connection::Interactive
             : opening                   ? Connection::Background
@@ -736,6 +744,8 @@ void KosyncController::restart()
 
 void KosyncController::finish(const QString &message, bool finishing)
 {
+    if (page->notice == strings::get("kosync.quiet_check_status"))
+        page->notice.clear();
     if (settingsPage)
         settingsPage->setLastSync(client->lastSync());
     const bool opening = openingNotice;

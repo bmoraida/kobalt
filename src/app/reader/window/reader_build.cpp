@@ -1293,6 +1293,9 @@ void Reader::buildToolbar()
     menuBattery = toolbarComposition.battery;
     menuBluetooth = toolbarComposition.bluetooth;
     menuWifi = toolbarComposition.wifi;
+    if (services.hardware.wifiMenuSwitch && services.hardware.setWifi
+        && features::enabled(preferences, features::WifiSwitch))
+        menuWifi->setToggle([this](bool enabled) { services.hardware.setWifi(enabled); });
     topActions = std::move(prepared.topActions);
     auto *back = toolbarComposition.exitAction;
     auto *lightButton = prepared.lightButton;
@@ -2025,6 +2028,8 @@ void Reader::checkForAutomaticUpdate()
 void Reader::buildSettings(QWidget *parent)
 {
     kobalt::reader::SettingsPanelInputs settingsInputs;
+    settingsInputs.exitApplication = services.lifecycle.exitApplication;
+    settingsInputs.wifiMenuSwitch = services.hardware.wifiMenuSwitch;
     settingsInputs.window = this;
     settingsInputs.checkForUpdate = services.integrations.checkForUpdate;
     settingsInputs.updateChannel = updatePreferencesFor(

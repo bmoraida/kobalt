@@ -1,5 +1,6 @@
 #include "window.h"
 #include "dictionary.h"
+#include "system_fonts.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include "app/about/about_page.h"
@@ -210,6 +211,7 @@ int main(int argc, char **argv)
         }
     }
     auto fonts = engineFontInputs(assets, {}, profile + "/fonts");
+    fonts.sources.systemFiles = kindle::systemFontFiles();
     fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/us/fonts"));
     kindle::Window window(paths, std::move(fonts), placeholderFontFamily(assets, copies),
                           parser.value("library"));
@@ -257,8 +259,13 @@ int main(int argc, char **argv)
 #endif
         const AboutPage about;
         const auto *platform = about.findChild<QLabel *>("aboutPlatform");
+#ifdef KOBALT_UNOFFICIAL_KINDLE_BUILD
+        const auto expected =
+                strings::get("about.unofficial_kindle_platform").arg(QT_VERSION >> 16);
+#else
         const auto expected =
                 strings::get("about.platform").arg(QT_VERSION >> 16).arg(QStringLiteral("Kindle"));
+#endif
         if (!platform || platform->text() != expected) {
             qCritical() << "Kindle About platform label is incorrect:"
                         << (platform ? platform->text() : QString());

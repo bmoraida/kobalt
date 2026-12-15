@@ -247,8 +247,11 @@ void DesktopTests::library()
     fixture.window.readerWindow()->close();
     QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 30000);
     QVERIFY(start->libraryShown());
-    QTRY_VERIFY_WITH_TIMEOUT(libraryBooks().size() == 1, 5000);
-    QVERIFY(libraryBooks().first().toObject().value("opened").toDouble() > 0);
+    const auto openedBookSaved = [&] {
+        const auto saved = libraryBooks();
+        return saved.size() == 1 && saved.first().toObject().value("opened").toDouble() > 0;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(openedBookSaved(), 5000);
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     fixture.window.readerWindow()->close();

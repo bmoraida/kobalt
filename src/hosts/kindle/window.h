@@ -14,6 +14,8 @@ class WidgetCanvas;
 
 namespace kobalt::kindle {
 class Device;
+class SleepWallpapers;
+class LibraryTools;
 
 class Splash final : public QWidget
 {
@@ -62,15 +64,18 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent *) override;
+    void paintEvent(QPaintEvent *) override;
     void closeEvent(QCloseEvent *) override;
     bool eventFilter(QObject *, QEvent *) override;
 
 private:
     std::shared_ptr<Device> device;
+    std::shared_ptr<SleepWallpapers> wallpapers;
     // The controller can return orientation to the host during destruction.
     QPointer<QStackedWidget> stack;
     standalone::ReaderController controller;
     library::Store store;
+    std::unique_ptr<LibraryTools> libraryTools;
     QString openedKey, libraryRoot, pendingOpen, pendingPosition;
     standalone::StartScreen *start;
     standalone::WidgetCanvas *canvas;
@@ -80,11 +85,13 @@ private:
     bool deviceFailure = false;
     bool exitFramePending = false, exitFrameReady = false;
     bool preview = false;
+    int bottomInset = 0;
     int readerAngle = 0;
     QSize readerPixels() const;
     void sizeCanvas();
     void sleepingChanged(bool sleeping);
     QImage librarySleepFrame() const;
+    void prepareLibraryWallpaper();
     void updateSleepView();
 };
 } // namespace kobalt::kindle

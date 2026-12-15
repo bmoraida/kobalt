@@ -9,6 +9,7 @@
 #include "sync/kosync.h"
 #include <QCryptographicHash>
 #include <QFileInfo>
+#include <QXmlStreamReader>
 
 namespace kobalt {
 namespace {
@@ -29,6 +30,34 @@ QByteArray readUserStyleSheet(const QString &path)
         return {};
     }
     return bytes;
+}
+
+void readSyncEdition(ResourceCache &resources, const QString &path, OpeningOutput &output)
+{
+    if (path.isEmpty())
+        return;
+    QXmlStreamReader opf(resources.readOptional(path, 2 * 1024 * 1024));
+    while (!opf.atEnd()) {
+        opf.readNext();
+        if (opf.isDTD())
+            return;
+        if (!opf.isStartElement())
+            continue;
+        if (opf.name() == QStringLiteral("identifier")
+            && opf.namespaceUri() == QStringLiteral("http://purl.org/dc/elements/1.1/")) {
+            const auto text = opf.readElementText().trimmed();
+            if (!text.isEmpty() && !output.syncIdentifiers.contains(text))
+                output.syncIdentifiers.append(text);
+        }
+        if (opf.name() == QStringLiteral("item")
+            && opf.attributes().value(QStringLiteral("media-type"))
+                    == QStringLiteral("application/smil+xml"))
+            output.hasMediaOverlays = true;
+    }
+    if (opf.hasError()) {
+        output.syncIdentifiers.clear();
+        output.hasMediaOverlays = false;
+    }
 }
 
 void publishCover(const OpeningJob &job, OpeningState &state)
@@ -342,6 +371,7 @@ void logOpeningPhases(const OpeningJob &job, const OpeningState &state)
 OpeningOutput runOpening(OpeningJob &job)
 {
     OpeningState state;
+    OpeningOutput output;
     auto &outcome = state.outcome;
     state.timer.start();
     diagnostic("open-start");
@@ -361,9 +391,14 @@ OpeningOutput runOpening(OpeningJob &job)
             openCold(job, state);
         if (outcome.ready() && obsoletePosition)
             outcome.recoveredPosition = true;
-        if (outcome.ready() && job.needPackagePath)
-            outcome.packagePath = Publication::packagePath(state.resources->readOptional(
+        if (outcome.ready() && (job.needPackagePath || job.needSyncEdition)) {
+            const auto path = Publication::packagePath(state.resources->readOptional(
                     QStringLiteral("META-INF/container.xml"), 2 * 1024 * 1024));
+            if (job.needPackagePath)
+                outcome.packagePath = path;
+            if (job.needSyncEdition)
+                readSyncEdition(*state.resources, path, output);
+        }
         // From here only the engine keeps the resources, if it opened them.
         state.resources.reset();
     }
@@ -386,7 +421,6 @@ OpeningOutput runOpening(OpeningJob &job)
     if (job.cancelled())
         outcome = job.interrupted();
     logOpeningPhases(job, state);
-    OpeningOutput output;
     if (outcome.ready() && !job.cancelled()) {
         output.customPins = storage::readCustomPins(job.customPinsPath);
         if (!job.dictionariesPath.isEmpty())

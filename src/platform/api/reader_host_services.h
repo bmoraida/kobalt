@@ -163,6 +163,7 @@ struct ReaderHardware
     // observeBluetooth report when the change has happened.
     std::function<RadioCapabilities()> radios;
     std::function<bool(bool on)> setWifi;
+    bool wifiMenuSwitch = false;
     std::function<bool(bool on)> setBluetooth;
 
     RadioControls radioControls() const
@@ -206,6 +207,8 @@ struct ReaderHardware
 
 struct ReaderLifecycle
 {
+    // Optional host action for leaving both the book and the standalone app.
+    std::function<void()> exitApplication;
     std::function<void(const QString &, bool)> sleepPrivacyChanged;
     // The host asks flushBeforeStandby before suspending an active reader,
     // or previews a device that does.

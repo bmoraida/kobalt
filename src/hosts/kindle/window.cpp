@@ -1,5 +1,7 @@
 #include "window.h"
 #include "services.h"
+#include "sleep_wallpapers.h"
+#include "library_tools.h"
 #include "device.h"
 #include "pointer_cancellation.h"
 #include "qpa/sleep_frame.h"
@@ -75,11 +77,16 @@ void Splash::paintEvent(QPaintEvent *)
 
 Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString root)
     : device(makeDevice()),
+      wallpapers(std::make_shared<SleepWallpapers>(
+              QFileInfo(paths.directory).dir().filePath(QStringLiteral("sleep-wallpapers.json")),
+              QStringLiteral("/mnt/us/kobalt-wallpapers"))),
       controller(
               paths, std::move(fonts), std::move(placeholder),
-              [host = readerServices(device),
+              [this, host = readerServices(device), wallpapers = wallpapers,
                exports = paths.directory + QStringLiteral("/exports")] {
                   auto services = host;
+                  services.lifecycle.exitApplication = [this] { close(); };
+                  services.lifecycle.sleepWallpaperDirectories = wallpapers->directories();
                   services.integrations.annotationExporter = [exports](QWidget *widget) {
                       return reader::directoryAnnotationExporter(widget, exports);
                   };
@@ -100,10 +107,14 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
 {
     setWindowTitle(QStringLiteral("Kobalt"));
     controller.setDocumentCacheDirectory(paths.documentCache());
+    controller.setOpeningResources([](OpenRequest &request) { request.needSyncEdition = true; });
     new PointerCancellation(this);
     setObjectName("kindleWindow");
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    // The first-generation Colorsoft bezel covers the last framebuffer rows.
+    if (qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE") == "colorsoft300")
+        bottomInset = qMax(1, qRound(12 / devicePixelRatioF()));
+    layout->setContentsMargins(0, 0, 0, bottomInset);
     layout->setSpacing(0);
     stack = new QStackedWidget(this);
     layout->addWidget(stack, 1);
@@ -135,9 +146,14 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     qApp->installEventFilter(this);
     start = new standalone::StartScreen(readerServices(device).display.presentation, store, {},
-                                        stack, libraryRoot, QGraphicsItem::NoCache);
+                                        stack, {}, QGraphicsItem::NoCache);
     start->setLibraryExitAction([this] { close(); });
     start->setKeyboardFactory(readerServices(device).integrations.keyboard);
+    const auto storageRoot =
+            QFileInfo(QStringLiteral("/mnt/us")).isDir() ? QStringLiteral("/mnt/us") : libraryRoot;
+    libraryTools = std::make_unique<LibraryTools>(*start, store, *wallpapers, *device, storageRoot,
+                                                  paths.directory, paths.syncAccount());
+    start->configureLibrary([this](library::LibraryView &view) { libraryTools->configure(view); });
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
     canvas = new standalone::WidgetCanvas(stack, QGraphicsItem::NoCache);
     canvas->setObjectName("kindleReaderCanvas");
@@ -260,6 +276,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     QTimer::singleShot(0, this, [this] {
         controller.prepareReaderControls(readerPixels());
+        prepareLibraryWallpaper();
         if (!QFileInfo(libraryRoot).isDir()) {
             start->showLibraryError(tr("Library folder %1 does not exist.").arg(libraryRoot));
             return;
@@ -293,8 +310,17 @@ void Window::simulateBattery(int percent, bool charging)
 #endif
 QImage Window::librarySleepFrame() const
 {
+    if (const auto &image = wallpapers->image(); !image.isNull())
+        return image;
     return standalone::librarySleepFrame(controller, store, size(), device->state().battery,
                                          QTime::currentTime().toString("HH:mm"), false);
+}
+
+void Window::prepareLibraryWallpaper()
+{
+    const auto display = qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE");
+    if (!size().isEmpty())
+        wallpapers->prepare(size(), display != "colorsoft300" && display != "scribecolor300");
 }
 
 void Window::updateSleepView()
@@ -333,6 +359,7 @@ void Window::sleepingChanged(bool sleeping)
         updateSleepView();
     } else {
         standby.stop();
+        prepareLibraryWallpaper();
         if (windowHandle())
             ::kindle::wakeDisplay(*windowHandle());
         sleepView->hide();
@@ -399,8 +426,23 @@ void Window::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
     retirementView->setGeometry(rect());
+    if (!device->state().sleeping && stack->currentWidget() == start)
+        prepareLibraryWallpaper();
     sizeCanvas();
     updateSleepView();
+}
+
+void Window::paintEvent(QPaintEvent *event)
+{
+    QWidget::paintEvent(event);
+    if (!bottomInset)
+        return;
+    const auto *paper = controller.window() && stack->currentWidget() == canvas
+            ? static_cast<QWidget *>(controller.window())
+            : static_cast<QWidget *>(start);
+    QPainter painter(this);
+    painter.fillRect(0, height() - bottomInset, width(), bottomInset,
+                     paper->palette().color(QPalette::Window));
 }
 
 void Window::openBook(const QString &path, const QString &position)

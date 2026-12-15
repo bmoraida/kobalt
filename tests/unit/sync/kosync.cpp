@@ -41,6 +41,7 @@ public:
     QNetworkReply::NetworkError transportError = QNetworkReply::ConnectionRefusedError;
     QNetworkRequest last;
     QHash<QString, QPair<int, QByteArray>> pages;
+    QHash<QString, QPair<int, QByteArray>> routes;
     QList<QNetworkRequest> probes;
     QPointer<QNetworkReply> lastReply;
     Operation operation = GetOperation;
@@ -59,7 +60,8 @@ protected:
         operation = op;
         payload = data ? data->readAll() : QByteArray();
         const auto error = failures > 0 ? (--failures, transportError) : QNetworkReply::NoError;
-        auto *reply = new Reply(request, response, status, error, this, held);
+        const auto result = routes.value(request.url().path(), qMakePair(status, response));
+        auto *reply = new Reply(request, result.second, result.first, error, this, held);
         if (hostile)
             reply->hostileMetadata();
         lastReply = reply;
@@ -391,6 +393,74 @@ int liveServer(const QString &server, const QString &certificate)
     wait(rejected, 12000);
     require(!error.isEmpty() && !rejected.signedIn(), "real server rejects invalid credentials");
     return 0;
+}
+
+void storytellerAccountAndProgress()
+{
+    QTemporaryDir profile;
+    const auto path = profile.filePath("kosync.json");
+    Network network;
+    network.pages.insert(
+            "/library/api/v2/server/public",
+            qMakePair(200,
+                      QByteArray(R"({"id":"storyteller","capabilities":["progress-sync/v3"]})")));
+    network.routes.insert("/library/api/v2/token",
+                          qMakePair(200, QByteArray(R"({"access_token":"test-token"})")));
+    const QString positionPath =
+            "/library/api/v3/books/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/progress";
+    network.routes.insert(
+            "/library/api/v2/books",
+            qMakePair(
+                    200,
+                    QByteArray(
+                            R"([{"uuid":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","title":"Book","ebook":{"filepath":"book.epub"}}])")));
+    network.routes.insert(positionPath,
+                          qMakePair(404, QByteArray(R"({"message":"No progression found"})")));
+    kosync::Client client(path, nullptr, &network);
+    QString error = "waiting";
+    client.login(
+            "https://books.example/library", "reader", "password",
+            [&](const QString &result) { error = result; }, [](const QString &) {});
+    wait(client);
+    const auto catalog = kosync::readStorytellerCatalog(path);
+    require(error.isEmpty() && client.signedIn()
+                    && network.last.url().path() == "/library/api/v2/token"
+                    && network.payload == "usernameOrEmail=reader&password=password"
+                    && !network.last.hasRawHeader("Authorization")
+                    && catalog.url == QUrl("https://books.example/library/opds/v1")
+                    && catalog.authorization == "Bearer test-token"
+                    && storage::readJsonFile(path).object.value("schema").toInt() == 3,
+            "A Storyteller sign-in saves reusable catalog credentials without saving the password");
+    const QByteArray document(32, 'a');
+    kosync::Metadata metadata{ "book.epub", "Book", {} };
+    kosync::Progress remote;
+    client.pull(document, metadata, [&](kosync::Progress result, const QString &status) {
+        remote = result;
+        error = status;
+    });
+    wait(client);
+    require(error.isEmpty() && !remote.found && network.last.url().path() == positionPath
+                    && network.last.url().query() == "format=ebook"
+                    && network.last.rawHeader("Authorization") == "Bearer test-token",
+            "A matched Storyteller EPUB is read before uploading");
+    network.routes[positionPath] = qMakePair(409, QByteArray(R"({"message":"Conflict"})"));
+    kosync::Progress local;
+    local.position = "/body/DocFragment[2]/body/p[3]";
+    local.percentage = 0.42;
+    client.push(document, local, metadata, [&](const QString &result) { error = result; });
+    wait(client);
+    require(error == strings::get("storyteller.conflict")
+                    && network.operation == Network::PostOperation
+                    && QJsonDocument::fromJson(network.payload)
+                                    .object()
+                                    .value("progression")
+                                    .toDouble()
+                            == 0.42,
+            "Remote progress conflicts are returned instead of reported as a completed upload");
+    kosync::Client reopened(path, nullptr, &network);
+    require(reopened.signedIn() && reopened.logout()
+                    && kosync::readStorytellerCatalog(path).url.isEmpty(),
+            "A saved Storyteller account reopens and sign-out revokes catalog access");
 }
 } // namespace
 
@@ -759,7 +829,7 @@ void detectServerAndAuthenticate()
         { "https://books.example/prefix", "/prefix/api/v1/koreader", "/prefix/",
           "<title>BookOrbit</title>", "kosync.system_bookorbit", false, 2 },
         { "https://books.example/custom", "/custom", "/custom/kosync", "Generic setup page",
-          "kosync.system_compatible", false, 2 },
+          "kosync.system_compatible", false, 3 },
         { "https://books.example/kosync", "/kosync", "/kosync", "Docs mention cwasync.koplugin",
           "kosync.system_compatible", false, 1 },
         { "https://sync.koreader.rocks:443/", {}, {}, {}, "kosync.system_koreader", false, 0 },
@@ -891,6 +961,7 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     if (argc != 4 || QByteArray(argv[1]) != "--server") {
         detectServerAndAuthenticate();
+        storytellerAccountAndProgress();
         detectSavedAccounts();
         savedServerWriteUsesCurrentAccount();
     }

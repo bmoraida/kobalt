@@ -60,17 +60,29 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             book.percent = known->percent;
             book.finished = known->finished;
             book.mark = known->mark;
+            if (book.folder.isEmpty())
+                book.folder = known->folder;
         } else
             book.added = now();
         data.books.insert(book.key, book);
+        if (runningImports.contains(book.key) && !book.hidden)
+            completedImports.insert(book.key);
         readCount += !book.hidden;
         touchBook(book.key);
     };
     scanner.finished = [this] {
+        const auto batch = std::exchange(runningImports, {});
+        const auto completed = std::exchange(completedImports, {});
         if (std::exchange(rescan, false))
             scan();
-        else if (changed)
+        if (!scanning() && !pendingImports.isEmpty())
+            startImports();
+        else if (!scanning() && changed)
             changed();
+        for (auto it = batch.constBegin(); it != batch.constEnd(); ++it)
+            for (const auto &done : it.value())
+                if (done)
+                    done(completed.contains(it.key()));
     };
 }
 
@@ -133,6 +145,34 @@ void Store::scan()
 void Store::addFolder(const Folder &folder)
 {
     addFolders({ folder });
+}
+
+void Store::importBook(const QString &path, std::function<void(bool)> done)
+{
+    if (!ready) {
+        if (done)
+            done(false);
+        return;
+    }
+    const auto key = QFileInfo(path).absoluteFilePath();
+    if (runningImports.contains(key)) {
+        runningImports[key].append(std::move(done));
+        return;
+    }
+    pendingImports[key].append(std::move(done));
+    if (!scanning())
+        startImports();
+}
+
+void Store::startImports()
+{
+    runningImports = std::exchange(pendingImports, {});
+    editedBooks.clear();
+    removedFolders.clear();
+    readCount = 0;
+    scanner.start(data, {}, runningImports.keys());
+    if (changed)
+        changed();
 }
 
 void Store::addFolders(const QVector<Folder> &folders)

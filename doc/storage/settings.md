@@ -170,6 +170,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 - `disable_navigate`, `disable_stats`, `disable_annotations`, `disable_bookmarks`, `disable_kosync`, `disable_words`, `disable_highlight_links`, `disable_activity` and `disable_menu_book_progress` are Booleans, default false. They hide parts of the interface.
 - `disable_kosync` also stops KOSync activity. `disable_words` also stops saving looked-up words.
 - `disable_highlight_links` hides manual link discovery. It does not change `tappable_links`, long-press Follow link or saved annotations.
+- `disable_wifi_switch` defaults to false. On Kindle, true hides the Library Wi-Fi switch and makes the reader's Wi-Fi indicator read-only.
 - Hiding Stats also hides Activity. The Activity value itself does not change.
 - Hiding a part resets the settings that depend on it:
   - Navigate or Stats as the default menu view resets to Minimal.

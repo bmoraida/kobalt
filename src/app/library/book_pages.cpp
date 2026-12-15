@@ -400,6 +400,8 @@ void BookPages::layout()
         int below = metrics::gridBarGap + metrics::barHeight;
         if (home)
             below += metrics::gridBarGap + percentHeight();
+        if (coverLabels)
+            below += 2 * (metrics::gridBarGap + percentHeight());
         // The nearest whole number of columns and rows for the target
         // size; covers then shrink to fit both ways, so a page is full.
         columns = qMax(2, qRound(qreal(room + metrics::gridGap) / (target + metrics::gridGap)));
@@ -567,6 +569,15 @@ void BookPages::paintGrid(QPainter &painter, const QColor &ink, const QColor &pa
                                   percentHeight()),
                             strings::percentage(book.percent), Qt::AlignLeft, ink,
                             chrome::numberText);
+        }
+        if (coverLabels) {
+            const int offset = metrics::gridBarGap + metrics::barHeight
+                    + (home ? metrics::gridBarGap + percentHeight() : 0);
+            const int y = hit.cover.bottom() + 1 + offset + metrics::gridBarGap;
+            const QRect author(hit.cover.left(), y, hit.cover.width(), percentHeight());
+            drawCaption(painter, author, book.author, Qt::AlignLeft, ink, chrome::numberText);
+            drawCaption(painter, author.translated(0, percentHeight() + metrics::gridBarGap),
+                        seriesText(book), Qt::AlignLeft, ink, chrome::numberText);
         }
     }
 }

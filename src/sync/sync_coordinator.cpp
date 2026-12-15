@@ -352,7 +352,7 @@ void SyncCoordinator::exchange(bool finalUpload, bool interactive)
     const auto metadata = initial.metadata;
     QPointer<SyncCoordinator> guard(this);
     client_.pull(
-            document,
+            document, metadata,
             [this, guard, document, epoch, finalUpload, interactive, snapshot,
              metadata](Progress remote, const QString &error) {
                 if (!guard || epoch != epoch_)
@@ -371,13 +371,13 @@ void SyncCoordinator::exchange(bool finalUpload, bool interactive)
                         return;
                     const auto local = finalUpload ? snapshot : context().local;
                     const auto action =
-                            progress_.observe(remote, local.position, client_.deviceId());
+                            progress_.observe(remote, local.position, client_.progressDeviceId());
                     if (action == Reconciler::Action::Choose) {
                         automaticCandidate_ = !finalUpload && !interactive;
                         complete(strings::get("kosync.pending"));
                         return;
                     }
-                    const bool renamed = remote.deviceId == client_.deviceId()
+                    const bool renamed = remote.deviceId == client_.progressDeviceId()
                             && remote.device != client_.deviceName() && !local.position.isEmpty();
                     if (action == Reconciler::Action::Current && !renamed) {
                         complete(strings::get(client_.recordSyncSuccess()

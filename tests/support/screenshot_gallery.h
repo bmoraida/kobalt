@@ -325,6 +325,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "pocketbook-setup", "PocketBook first launch" },
         { "pocketbook-default-reader", "Finish" },
         { "library-more", "Library options" },
+        { "library-kindle-more", "Kindle Library options" },
+        { "library-storyteller", "Storyteller EPUB catalog" },
         { "library-about", "About Kobalt from the Library" },
         { "library-acknowledgments", "Acknowledgments from the Library" },
         { "library-license", "License from the Library" },

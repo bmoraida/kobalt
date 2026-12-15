@@ -58,6 +58,7 @@ enum class SettingsPage {
     Kosync,
     // Shown only in debug mode, after About.
     Debug,
+    Exit,
     // Zen mode's own page. It has no tab: the rail is hidden in Zen mode.
     Zen,
     Theming,
@@ -91,6 +92,7 @@ struct SettingsPanelInputs
     bool standaloneModeActive = false;
     // The host can turn Wi-Fi off when a book opens, or previews a host that can.
     bool wifiPowerSaverSupported = false;
+    bool wifiMenuSwitch = false;
     bool readerStandbySupported = false;
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updateChannel;
@@ -106,6 +108,7 @@ struct SettingsPanelInputs
     std::function<void(ThemingPage &)> bindTheming;
     std::function<void(bool)> zenDarkChanged;
     std::function<void()> zenLightRequested, zenLeft;
+    std::function<void()> exitApplication;
     NitpicksPage::Actions nitpicks;
 };
 

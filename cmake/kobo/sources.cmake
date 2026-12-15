@@ -22,6 +22,7 @@ endif()
 # into evaluation packages. The Library runs in Standalone Mode.
 file(GLOB_RECURSE kobo_shared_sources ${kobo_glob_options} "${kobo_source}/*.cpp" "${kobo_source}/*.h")
 list(FILTER kobo_shared_sources EXCLUDE REGEX "/src/(engine/blaze|hosts)/")
+list(FILTER kobo_shared_sources EXCLUDE REGEX "/src/library/opds/")
 file(GLOB_RECURSE engine_adapter ${kobo_glob_options} "${kobo_source}/engine/blaze/adapter/*.cpp" "${kobo_source}/engine/blaze/adapter/*.h")
 list(APPEND kobo_shared_sources ${engine_adapter})
 # Standalone Mode hosts the same Library and reader controller as the

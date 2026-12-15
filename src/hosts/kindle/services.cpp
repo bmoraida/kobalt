@@ -2,9 +2,11 @@
 #include "device.h"
 #include "network.h"
 #include "dictionary.h"
+#include "system_fonts.h"
 #include "ui/style/fonts.h"
 #include "ui/controls/keyboard.h"
 #include "support/strings.h"
+#include "sync/kosync_transport.h"
 #include <QKeyEvent>
 #include <QGuiApplication>
 #include <QApplication>
@@ -107,6 +109,15 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
         QObject::connect(device.get(), &Device::wifiChanged, context,
                          [device, changed] { changed(device->state().wifi); });
     };
+    result.hardware.radios = [] {
+        RadioCapabilities capabilities;
+        capabilities.wifi = true;
+        return capabilities;
+    };
+    result.hardware.setWifi = [device](bool enabled) {
+        return (enabled || !kosync::networkInUse(0)) && device->setWifiEnabled(enabled);
+    };
+    result.hardware.wifiMenuSwitch = true;
     // The Kindle reports only a connected device, so Bluetooth counts as on
     // while one is connected.
     result.hardware.observeBluetooth = [device](QObject *context,
@@ -127,7 +138,7 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
     result.hardware.pageButtonDirection = [](QKeyEvent *event) {
         return pageButtonDirection(event->key());
     };
-    result.display.fontFamilies = [] { return QStringList{}; };
+    result.display.fontFamilies = [] { return systemFontFamilies(); };
     result.display.uiFont = [] { return ui::interfaceFont(); };
     result.lifecycle.suspended = [device] { return device->state().sleeping; };
     result.hardware.lightAvailable = [device] { return device->state().hasLight(); };

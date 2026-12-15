@@ -716,6 +716,7 @@ void Reader::showSettingsPage(SettingsPage section)
         showZenSettings();
         break;
     case SettingsPage::Dictionaries:
+    case SettingsPage::Exit:
     case SettingsPage::About:
         break;
     }
@@ -1189,6 +1190,12 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     const auto systemDraft = general ? general->systemPage.draft() : systemBeforeRebuild;
     if (!features::enabled(preferences, features::Kosync))
         progressSync.disable();
+    if (menuWifi && services.hardware.wifiMenuSwitch && services.hardware.setWifi) {
+        if (features::enabled(preferences, features::WifiSwitch))
+            menuWifi->setToggle([this](bool enabled) { services.hardware.setWifi(enabled); });
+        else
+            menuWifi->setToggle({});
+    }
     if (!features::enabled(preferences, features::Words))
         dictionaryWords.disableSaving();
     if (!features::enabled(preferences, features::Annotations) && annotation->mode())

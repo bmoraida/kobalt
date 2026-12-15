@@ -5,6 +5,7 @@
 #include <QQueue>
 #include <QTimer>
 #include <functional>
+#include <optional>
 
 namespace kobalt::kindle {
 struct Property
@@ -36,6 +37,7 @@ public:
     ~Properties() override;
     using Finished = std::function<void(PropertyReply)>;
     void read(Property property, Finished finished);
+    void writeAsync(Property property, int value, Finished finished);
     PropertyReply readNow(const Property &property, int milliseconds);
     bool write(const Property &property, int value, int milliseconds);
     void stop();
@@ -47,6 +49,7 @@ private:
     {
         Property property;
         Finished finished;
+        std::optional<int> value;
     };
 
     Commands commands;

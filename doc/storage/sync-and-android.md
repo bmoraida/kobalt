@@ -2,7 +2,7 @@
 
 ## KOSync account
 
-`kosync.json` holds the optional KOSync account, apart from book data and caches. Standard KOSync uses schema 1. Basic accounts use schema 2.
+`kosync.json` holds the optional sync account, apart from book data and caches. Standard KOSync uses schema 1. Basic accounts use schema 2. Storyteller uses schema 3 with a bearer token.
 
 - It holds the server URL (HTTP or HTTPS), the username, a reusable authentication key, a persistent device ID and the automatic-sync preference.
 - For standard KOSync, the key is the MD5 derived from the password. For Calibre-Web Basic authentication, the key is the Base64-encoded username and password after a `Basic ` prefix. Base64 is reversible. Where supported, use a revocable app password. Basic credentials require an HTTPS URL.
@@ -25,6 +25,7 @@ Optional fields survive account edits in both schemas.
 | `sync_interval_minutes` | `0`, `1`, `5`, `15`, `30`, `60`, `-1` | `15` | How often an open book syncs a changed position. `0` is every page. `-1` is never. |
 | `wake_wifi` | Boolean | `false` | Lets periodic syncs turn on Wi-Fi. |
 | `sync_on_open`, `sync_on_sleep_wake`, `sync_on_close` | Boolean | `true` | Turn each sync moment on or off. |
+| `sync_on_open_quietly` | Boolean | `false` | Open the book immediately and check progress in the background. |
 | `auto_apply_forward` | Boolean | `false` | Applies a later reading position during automatic sync. |
 
 - Invalid values for every field except `match_method` use the default and do not block writes.

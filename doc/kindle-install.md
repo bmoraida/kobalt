@@ -39,6 +39,12 @@ Kobalt normally keeps Kindle Home in memory while you read. On the 7-inch Colors
 
 Kobalt uses `.ttf` and `.otf` files from `fonts/` at the top level of the Kindle USB storage. It also checks `kobalt/data/fonts/`. Relaunch Kobalt and open a book to see the fonts under **Sideloaded Fonts** in the Text panel’s font picker.
 
+The font picker also offers supported reading fonts installed by the Kindle firmware, including Bookerly when it is available.
+
+On the first-generation Colorsoft, the Library and reader keep content 12 pixels above the bottom bezel.
+
+In the Library, **More** opens the book and folder pickers, OPDS catalogs and the sleep wallpaper folder. **Storyteller** uses the account from **Settings → Sync** and offers EPUB downloads. The default wallpaper folder is `kobalt-wallpapers/` at the top of USB storage. Choose another folder under **More → Sleep wallpapers**.
+
 When you lock the Kindle from Kobalt’s Library, the selected sleep design uses the most recently opened book that has not been marked unread. A private book stays anonymous. Designs that need a reading page use the cached cover when available. A cover-only design with no eligible cover uses the plain Kobalt sleep screen.
 
 For a first test, check taps, page turns, a full refresh after closing a menu, brightness, warmth, battery, sleep and wake. Open and close a book several times, then exit to Kindle Home. Report the model, firmware, source revision from `Kobalt-build.json`, exact action and result. Remove private information before sharing logs from `kobalt/logs`.
@@ -48,6 +54,8 @@ Kobalt can look up headwords in DRM-free Mobipocket dictionaries installed under
 ## Update, roll back or remove
 
 Exit Kobalt and wait for Kindle Home first. Back up the entire `kobalt` folder, especially `kobalt/data`, before an update. Copy the new package over the old runtime and preserve `kobalt/data`. If you launch from the Kindle Library, also update `documents/Kobalt.sh`. The ZIP contains no profile and should not replace it. Keep the ZIP and build manifest together so you can identify the installed version.
+
+On hard-float Kindle models with KPM, the personal package is also available as a `.kpkg`. Use KPM from Kindle Home after exiting the reader. The package hooks preserve the profile and refuse changes while the Kindle launcher holds its run directory.
 
 To roll back, restore the previous runtime and its matching profile backup together. A newer profile is not guaranteed to work with an older build.
 

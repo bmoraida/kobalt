@@ -1,5 +1,6 @@
 #include "kosync_transport.h"
 #include "kosync_progress.h"
+#include "storyteller.h"
 #include "storage/reader_storage.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
@@ -468,6 +469,70 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
             });
 }
 
+void Transport::requestStoryteller(const QUrl &url, const QByteArray &key, const QByteArray &body,
+                                   const QByteArray &contentType, qint64 limit, RawResponse done)
+{
+    if (busy()) {
+        done(0, {}, strings::get("kosync.busy"));
+        return;
+    }
+    QNetworkRequest request(url);
+    request.setRawHeader("Accept", "application/json");
+    if (!key.isEmpty())
+        request.setRawHeader("Authorization", key);
+    if (!contentType.isEmpty())
+        request.setRawHeader("Content-Type", contentType);
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 9, 0)
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+#endif
+    networkUse().activity.start();
+    requestElapsed_.start();
+    auto *reply = contentType.isEmpty() ? network_->get(request) : network_->post(request, body);
+    reply_ = reply;
+    reply->setReadBufferSize(limit + 1);
+    const auto bytes = std::make_shared<QByteArray>();
+    const auto drain = [reply, bytes, limit] {
+        if (reply->isOpen() && bytes->size() <= limit)
+            bytes->append(reply->read(limit + 1 - bytes->size()));
+    };
+    auto *timeout = new QTimer(reply);
+    timeout->setSingleShot(true);
+    QObject::connect(timeout, &QTimer::timeout, reply, [reply] { reply->abort(); });
+    timeout->start(10000);
+    QObject::connect(reply, &QNetworkReply::readyRead, &context_, [reply, bytes, limit, drain] {
+        drain();
+        if (bytes->size() > limit)
+            reply->abort();
+    });
+    QObject::connect(reply, &QNetworkReply::finished, &context_, [=] {
+        if (reply_ != reply)
+            return;
+        const bool timedOut = !timeout->isActive();
+        timeout->stop();
+        drain();
+        reply_ = nullptr;
+        reply->deleteLater();
+        networkUse().activity.start();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        QString error;
+        if (bytes->size() > limit)
+            error = strings::get("kosync.response_too_large");
+        else if (timedOut)
+            error = strings::get("kosync.timeout_error");
+        else if (status != 404 && status != 409) {
+            if (status >= 300)
+                error = strings::get(httpFailure(status));
+            else if (reply->error() != QNetworkReply::NoError)
+                error = strings::get(transportFailure(reply->error()));
+        }
+        done(status, *bytes, error);
+    });
+}
+
 void Transport::discoverSavedServer(const QUrl &server, std::function<void(const QString &)> done)
 {
     if (probeReply_)
@@ -486,6 +551,9 @@ void Transport::discoverServer(const QUrl &url, Discovery finish)
     const auto grimmoryPath = QStringLiteral("/api/koreader");
     const auto bookorbitPath = QStringLiteral("/api/v1/koreader");
     const auto calibrePath = QStringLiteral("/kosync");
+    const auto storytellerPath = QStringLiteral("/api/v2/server/public");
+    if (path.endsWith(storytellerPath))
+        base.setPath(path.left(path.size() - storytellerPath.size()));
     for (const auto &suffix : { grimmoryPath, bookorbitPath, calibrePath }) {
         if (path.endsWith(suffix)) {
             base.setPath(path.left(path.size() - suffix.size()));
@@ -494,23 +562,47 @@ void Transport::discoverServer(const QUrl &url, Discovery finish)
     }
     auto calibrePage = base;
     calibrePage.setPath(base.path() + calibrePath);
-    const auto libraryPage = [this, url, base, bookorbitPath, grimmoryPath, finish] {
+    const auto storytellerProbe = [this, base, storytellerPath, finish] {
         auto page = base;
-        page.setPath(base.path() + '/');
-        probeServer(page, [url, base, bookorbitPath, grimmoryPath, finish](const QByteArray &html) {
-            static const QRegularExpression title("<title>\\s*(Grimmory|BookOrbit)\\s*</title>",
-                                                  QRegularExpression::CaseInsensitiveOption);
-            const auto brand = title.match(QString::fromUtf8(html)).captured(1).toLower();
-            if (brand.isEmpty()) {
-                finish(url, {});
-                return;
-            }
-            auto resolved = base;
-            resolved.setPath(base.path() + (brand == "grimmory" ? grimmoryPath : bookorbitPath));
-            finish(resolved == url || base == url ? resolved : url,
-                   resolved == url || base == url ? brand : QString());
+        page.setPath(base.path() + storytellerPath);
+        probeServer(page, [base, finish](const QByteArray &bytes) {
+            const auto info = storyteller::parseServerPublicInfo(bytes);
+            finish(base,
+                   info.progressSyncV3         ? QStringLiteral("storyteller")
+                           : info.progressSync ? QStringLiteral("storyteller_v2")
+                                               : QString());
         });
     };
+    const auto libraryPage = [this, url, base, bookorbitPath, grimmoryPath, finish,
+                              storytellerProbe] {
+        auto page = base;
+        page.setPath(base.path() + '/');
+        probeServer(page,
+                    [url, base, bookorbitPath, grimmoryPath, finish,
+                     storytellerProbe](const QByteArray &html) {
+                        static const QRegularExpression title(
+                                "<title>\\s*(Grimmory|BookOrbit)\\s*</title>",
+                                QRegularExpression::CaseInsensitiveOption);
+                        const auto brand =
+                                title.match(QString::fromUtf8(html)).captured(1).toLower();
+                        if (brand.isEmpty()) {
+                            if (url == base)
+                                storytellerProbe();
+                            else
+                                finish(url, {});
+                            return;
+                        }
+                        auto resolved = base;
+                        resolved.setPath(base.path()
+                                         + (brand == "grimmory" ? grimmoryPath : bookorbitPath));
+                        finish(resolved == url || base == url ? resolved : url,
+                               resolved == url || base == url ? brand : QString());
+                    });
+    };
+    if (path.endsWith(storytellerPath)) {
+        storytellerProbe();
+        return;
+    }
     if (path.endsWith(grimmoryPath) || path.endsWith(bookorbitPath)) {
         libraryPage();
         return;

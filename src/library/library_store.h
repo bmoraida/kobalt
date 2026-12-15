@@ -39,6 +39,8 @@ public:
     // Adds a local file opened on its own. Returns false for a file that is
     // not an unprotected EPUB.
     bool addBook(const QString &path);
+    // Imports an EPUB on the existing scanner, then reports whether it was indexed.
+    void importBook(const QString &path, std::function<void(bool)> done = {});
     void removeBook(const QString &key);
     void setMark(const QString &key, Book::Mark mark);
     void setOpened(const QString &key);
@@ -64,6 +66,9 @@ private:
     int readCount = 0;
     bool rescan = false;
     bool ready = false;
+    QHash<QString, QVector<std::function<void(bool)>>> pendingImports, runningImports;
+    QSet<QString> completedImports;
+    void startImports();
     void touchBook(const QString &key);
     void touch();
     void queueSave();

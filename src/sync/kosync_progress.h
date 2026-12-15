@@ -2,6 +2,7 @@
 #include <QByteArray>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 class QIODevice;
 
@@ -16,6 +17,8 @@ struct Progress
     double percentage = 0;
     qint64 timestamp = 0;
     bool found = false;
+    // Storyteller can report a timestamp with millisecond precision.
+    qint64 modifiedMilliseconds = 0;
 };
 
 bool parseProgress(const QJsonObject &object, Progress *progress);
@@ -25,6 +28,8 @@ bool parseProgress(const QJsonObject &object, Progress *progress);
 struct Metadata
 {
     QString filename, title, authors;
+    QStringList identifiers{};
+    bool hasMediaOverlays = false;
 };
 
 // A failed fetch never reaches this reconciler. A remote choice must be

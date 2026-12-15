@@ -7,6 +7,7 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 ## KOSync accounts
 
 - Open Settings → Sync to sign in with an existing KOSync account.
+  - For Storyteller, enter its server address and your password or a token that can list and read books. Reading progress requires Storyteller Progress Sync v3. On Kindle, **Library → More → Storyteller** uses this same account and offers EPUB downloads.
   - Sign in, Sync now and Sign out use left-aligned, vertically centered labels, with the same inset as the account rows. Enter your server URL. Until a server is set, the field starts with `https://`.
   - Saving only that prefix leaves the server unset. The server can use HTTP or HTTPS. HTTPS is the default. HTTP sends authentication and progress without encryption; use it only on a trusted network.
   - Include a path prefix if the server is hosted under one. Do not include credentials, a query or a fragment in the URL. Kobalt does not register new accounts. Device name defaults to the detected model followed by “(Kobalt)”.
@@ -53,6 +54,7 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
   - This count lives in memory only. Opening and waking connect silently as before, whatever the Wi-Fi choice. With Never, the Wi-Fi choice is gray.
 - The time of a successful sync is saved in the background; a failed save is logged and shows no message. Failed attempts remain eligible for retry.
 - Opening keeps the loading screen for up to 0.5 seconds while sync runs. If sync is still pending, Kobalt presents the reader with a cancellable Syncing popover while the same request continues. Cancel sync cancels that attempt.
+  - **Check in the background** opens the book immediately while the same progress check runs.
 - Sync now shows the same popover after connection preparation finishes.
 - After a successful sync, any visible Syncing popover changes to Sync complete and confirms that reading progress is up to date.
   - It has no button and closes automatically after 1.5 seconds. On Kobo, this visible confirmation briefly prevents CPU standby so its dismissal timer can finish. Sleeping or closing the reader dismisses it immediately.

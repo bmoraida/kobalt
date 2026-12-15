@@ -1,4 +1,5 @@
 #include "device.h"
+#include "system_fonts.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -62,6 +63,18 @@ int main(int argc, char **argv)
     QTemporaryDir temporary(QString::fromLocal8Bit(argv[1]) + "/device-XXXXXX");
     check(temporary.isValid(), "Cannot create device test directory");
     const auto root = temporary.path();
+    const auto originalFonts = qgetenv("KOBALT_KINDLE_SYSTEM_FONTS");
+    qputenv("KOBALT_KINDLE_SYSTEM_FONTS", root.toUtf8());
+    write(root + "/Bookerly-Regular.ttf", "font");
+    write(root + "/Unrelated.ttf", "font");
+    check(systemFontFiles() == QStringList{ root + "/Bookerly-Regular.ttf" },
+          "Kindle stock font discovery should include only available reader fonts");
+    check(systemFontFamilies().contains(QStringLiteral("Bookerly")),
+          "Kindle stock font families should include Bookerly");
+    if (originalFonts.isNull())
+        qunsetenv("KOBALT_KINDLE_SYSTEM_FONTS");
+    else
+        qputenv("KOBALT_KINDLE_SYSTEM_FONTS", originalFonts);
     auto values = QMap<QString, PropertyReply>{
         { "battLevel", value("70") },        { "isCharging", value("0") },
         { "flMaxIntensity", value("24") },   { "flIntensity", value("18") },

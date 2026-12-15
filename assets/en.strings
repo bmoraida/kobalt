@@ -1,4 +1,9 @@
 /* Kobalt UI strings. Edit values; keep keys and Arguments comments unchanged. */
+"catalog.no_account" = "No catalog account yet. Tap the settings button to add one.";
+"catalog.no_epub" = "No EPUB available";
+"catalog.downloading" = "Downloading…";
+"catalog.downloaded" = "Downloaded";
+"storyteller.position_unavailable" = "The synced Storyteller position has no compatible EPUB reference.";
 "reader.book_beautifier" = "Book Normalization";
 
 /* acknowledgments */
@@ -2388,3 +2393,46 @@
 "sleep.follow_orientation" = "Follow reading orientation";
 "sleep.rotation_enabled" = "Your sleep screen will now also use landscape.";
 "sleep.rotation_disabled" = "Your sleep screen will only use portrait.";
+"catalog.title" = "Catalog";
+"catalog.storyteller" = "Storyteller";
+"catalog.storyteller_sign_in" = "Open a book and sign in to Storyteller under Settings → Sync.";
+"catalog.storyteller_sign_in_again" = "Storyteller rejected the saved sign-in. Sign in again under Settings → Sync.";
+"catalog.account" = "Catalog account";
+"catalog.address" = "Catalog address";
+"catalog.account_description" = "Enter the address of an OPDS catalog, such as a Calibre-Web server. The username and password are optional.";
+"catalog.connect" = "Save and connect";
+"catalog.loading" = "Loading catalog…";
+"catalog.empty" = "This section is empty.";
+"catalog.folder" = "Download folder";
+"catalog.folder_not_selected" = "Tap to choose where books are saved";
+"catalog.load_more" = "Load more";
+"catalog.choose_folder" = "Download folder";
+"catalog.folder_description" = "Downloaded books are saved in this folder.";
+"catalog.invalid_address" = "Enter a catalog address such as books.example.org/opds.";
+"library.folder_picker_description" = "EPUBs in subfolders are included.";
+"library.sleep_wallpapers" = "Sleep wallpapers";
+"library.book_picker_unavailable" = "This EPUB is unavailable or cannot be read. Choose another book.";
+"library.folder_picker_unavailable" = "This folder is unavailable or cannot be read. Choose another folder.";
+"library.folder_outside_storage" = "Choose a location inside Kindle storage.";
+"storyteller.v3_required" = "This Storyteller server does not support Progress Sync v3 yet. Update Storyteller to a version with v3 progress sync.";
+"storyteller.token_missing_permission" = "This Storyteller API token cannot list books. Use your password or an API token that can list and read books.";
+"storyteller.book_not_found" = "This book could not be matched to a book on the Storyteller server.";
+"storyteller.book_ambiguous" = "More than one book on the Storyteller server matches this EPUB.";
+"storyteller.conflict" = "Another device saved newer progress on Storyteller. Sync again to compare positions.";
+"kosync.system_storyteller" = "Storyteller (auto-detected)";
+"library.delete_book" = "Delete book";
+"library.delete_book_title" = "Delete this book?";
+"library.delete_book_description" = "%1\n\nThe book file is deleted from this device and cannot be recovered. Bookmarks, highlights and reading progress are kept.";
+"library.delete" = "Delete";
+"library.delete_failed" = "The book file could not be deleted.";
+"about.unofficial_kindle_platform" = "Unofficial Kindle build · Fork of Kobalt (Qt %1)";
+"features.wifi_switch" = "Wi-Fi switch";
+"features.wifi_switch_description" = "Hides the Wi-Fi switch in the reading menu and the Library. Airplane mode in System settings still works.";
+"kosync.quiet_open" = "Check in the background";
+"kosync.quiet_open_description" = "Opens the book at once and checks while you read. Kobalt asks only if another device is further along.";
+"library.kindle_updates" = "Kindle updates";
+"library.kindle_update_instructions" = "Return to Kindle Home, then run the update through KPM.";
+"library.dark_mode_save_failed" = "Dark mode could not be saved.";
+"settings.kindle_exit_description" = "Save your reading position and return to Kindle Home.";
+"kosync.quiet_check_status" = "Syncing progress…";
+"library.dark_mode" = "Dark mode";

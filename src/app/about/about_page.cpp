@@ -153,8 +153,11 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
     version->setObjectName("aboutVersion");
     version->setAlignment(Qt::AlignCenter);
     build->addWidget(version, 0, Qt::AlignHCenter);
-    auto *platform = new ui::InterfaceLabel(
-            strings::get("about.platform").arg(QT_VERSION >> 16).arg(buildPlatform()), this);
+    auto platformText = strings::get("about.platform").arg(QT_VERSION >> 16).arg(buildPlatform());
+#ifdef KOBALT_UNOFFICIAL_KINDLE_BUILD
+    platformText = strings::get("about.unofficial_kindle_platform").arg(QT_VERSION >> 16);
+#endif
+    auto *platform = new ui::InterfaceLabel(platformText, this);
     platform->setObjectName("aboutPlatform");
     platform->setAlignment(Qt::AlignCenter);
     ui::setTreeLook(platform, ui::looks::font(metrics::chrome::captionText));
