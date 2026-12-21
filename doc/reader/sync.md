@@ -7,7 +7,7 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 ## KOSync accounts
 
 - Open Settings → Sync to sign in with an existing KOSync account.
-  - For Storyteller, enter its server address and your password or a token that can list and read books. Reading progress requires Storyteller Progress Sync v3. On Kindle, **Library → More → Storyteller** uses this same account and offers EPUB downloads.
+  - For Storyteller, enter its server address and choose **Storyteller QR sign-in…**. Scan with your phone or open the displayed address and enter the code, then approve the request. You can also use **Sign in** with your password or a token that can list and read books. Reading progress requires Storyteller Progress Sync v3. On Kindle, **Library → More → Storyteller** uses this same account and offers EPUB downloads.
   - Sign in, Sync now and Sign out use left-aligned, vertically centered labels, with the same inset as the account rows. Enter your server URL. Until a server is set, the field starts with `https://`.
   - Saving only that prefix leaves the server unset. The server can use HTTP or HTTPS. HTTPS is the default. HTTP sends authentication and progress without encryption; use it only on a trusted network.
   - Include a path prefix if the server is hosted under one. Do not include credentials, a query or a fragment in the URL. Kobalt does not register new accounts. Device name defaults to the detected model followed by “(Kobalt)”.

@@ -4,7 +4,9 @@
 #include "kosync_schedule.h"
 #include "kosync_transport.h"
 #include <QDateTime>
+#include <QTimer>
 #include <functional>
+#include <memory>
 
 namespace kobalt::kosync {
 QUrl serverUrl(const QString &text);
@@ -40,7 +42,7 @@ public:
 
     bool signedIn() const { return !key_.isEmpty(); }
 
-    bool busy() const { return transport_.busy(); }
+    bool busy() const { return transport_.busy() || devicePoll_.isActive(); }
 
     bool automatic() const { return automatic_; }
 
@@ -78,6 +80,9 @@ public:
     using ServerDetected = std::function<void(const QString &label)>;
     void login(const QString &server, const QString &username, const QString &password, Done done,
                ServerDetected detected = {});
+    using DeviceChallenge =
+            std::function<void(const QString &url, const QString &code, const QByteArray &qr)>;
+    void loginWithDevice(const QString &server, DeviceChallenge challenge, Done done);
     void detectSavedServer(ServerDetected detected);
     bool setAutomatic(bool enabled);
 
@@ -135,6 +140,9 @@ private:
     bool sendMetadata_ = false;
     bool manualExplanation_ = true;
     Schedule schedule_;
+    struct DeviceLogin;
+    void pollDeviceLogin(const std::shared_ptr<DeviceLogin> &login);
+    QTimer devicePoll_;
     detail::Transport transport_;
 };
 } // namespace kobalt::kosync

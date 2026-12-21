@@ -393,6 +393,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "settings-animations-uncertain", "Page animations with compatibility warning" },
         { "settings-animations-unsupported", "Page animations unavailable" },
         { "settings-kosync", "Sync settings" },
+        { "storyteller-qr-login", "Storyteller QR sign-in" },
         { "kosync-choice-forward", "Synced a few pages ahead" },
         { "kosync-choice-backward", "Synced a few pages back" },
         { "kosync-choice-far", "Synced further ahead" },

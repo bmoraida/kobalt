@@ -2,6 +2,7 @@
 #include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
 #include "kosync_page.h"
+#include <lunasvg.h>
 #include "kosync_schedule_sheet.h"
 #include "ui/controls/text.h"
 #include "ui/style/look.h"
@@ -140,6 +141,11 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         if (loginRequested)
             loginRequested();
     });
+    qrLogin_ = ui::makeButton(this, rows, "storytellerQrLogin",
+                              strings::get("storyteller.qr_login"), [this] {
+                                  if (qrLoginRequested)
+                                      qrLoginRequested();
+                              });
     automaticButton_ =
             ui::makeCaptionButton(this, rows, "kosyncAutomatic", strings::get("kosync.automatic"),
                                   [this] { showSchedule(); });
@@ -173,7 +179,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         field->setValueCaption(true);
         field->setFixedHeight(metrics::chrome::actionHeight);
     }
-    for (auto *action : { login_, sync_, logout_ }) {
+    for (auto *action : { login_, qrLogin_, sync_, logout_ }) {
         static_cast<ui::Button *>(action)->setContentAlignment(Qt::AlignLeft);
         // Match the visible leading edge of the icon to the other settings rows.
         const int inset =
@@ -217,6 +223,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
 
 KosyncPage::~KosyncPage()
 {
+    dismissDeviceLogin();
     dismissEditor();
 }
 
@@ -227,9 +234,15 @@ void KosyncPage::detach()
     filenameMatchingChanged = {};
     sendMetadataChanged = {};
     deviceNameChanged = {};
+    const bool deviceLoginOpen = bool(deviceLogin_);
+    dismissDeviceLogin();
+    const auto cancelDeviceLogin = std::move(qrLoginCancelled);
+    qrLoginRequested = {};
     loginRequested = {};
     logoutRequested = {};
     syncRequested = {};
+    if (deviceLoginOpen && cancelDeviceLogin)
+        cancelDeviceLogin();
 }
 
 void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy, ReaderBrand brand)
@@ -410,6 +423,9 @@ void KosyncPage::setStatus(const QString &status, bool busy)
     const bool authenticating = !nativeCloudSync_ && (!signedIn_ || accountEdited_);
     passwordButton_->setVisible(authenticating);
     login_->setVisible(authenticating);
+    qrLogin_->setVisible(authenticating);
+    if (!busy)
+        dismissDeviceLogin();
     automaticButton_->setVisible(!nativeCloudSync_ && signedIn_ && !accountEdited_);
     sync_->setVisible(!nativeCloudSync_ && signedIn_ && !accountEdited_);
     logout_->setVisible(!nativeCloudSync_ && signedIn_);
@@ -418,7 +434,7 @@ void KosyncPage::setStatus(const QString &status, bool busy)
          { static_cast<QPushButton *>(serverButton_), static_cast<QPushButton *>(usernameButton_),
            static_cast<QPushButton *>(passwordButton_),
            static_cast<QPushButton *>(deviceNameButton_),
-           static_cast<QPushButton *>(matchingButton_), login_ })
+           static_cast<QPushButton *>(matchingButton_), login_, qrLogin_ })
         button->setEnabled(!busy);
     automaticButton_->setEnabled(!busy && signedIn_ && !accountEdited_);
     sync_->setEnabled(!busy && signedIn_ && !accountEdited_);
@@ -679,9 +695,66 @@ void KosyncPage::dismissMatchingChoices()
     matchingDialog_ = nullptr;
 }
 
+void KosyncPage::showDeviceLogin(const QString &url, const QString &code, const QByteArray &svg)
+{
+    dismissDeviceLogin();
+    auto *dialog = new ui::NoticeModal(overlayParent_,
+                                       { strings::get("storyteller.qr_instructions").arg(url, code),
+                                         strings::get("storyteller.qr_title"),
+                                         {} },
+                                       { strings::get("common.cancel"), "storytellerQrCancel" });
+    deviceLogin_ = dialog;
+    dialog->setObjectName("storytellerQrDialog");
+    dialog->descriptionLabel()->setTextFormat(Qt::PlainText);
+    if (!svg.isEmpty()) {
+        const auto document = lunasvg::Document::loadFromData(svg.constData(), size_t(svg.size()));
+        if (document) {
+            const int side = qMin(ui::px(260), overlayParent_->height() / 3);
+            auto bitmap = document->renderToBitmap(side, side, 0xffffffff);
+            if (bitmap.data()) {
+                const QImage image(bitmap.data(), bitmap.width(), bitmap.height(), bitmap.stride(),
+                                   QImage::Format_ARGB32_Premultiplied);
+                const int margin = ui::px(16);
+                QImage padded(image.width() + 2 * margin, image.height() + 2 * margin,
+                              QImage::Format_RGB32);
+                padded.fill(Qt::white);
+                {
+                    QPainter painter(&padded);
+                    painter.drawImage(margin, margin, image);
+                }
+                dialog->card()->image(padded);
+            }
+        }
+    }
+    const auto cancel = [this] {
+        dismissDeviceLogin();
+        if (qrLoginCancelled)
+            qrLoginCancelled();
+    };
+    dialog->dismissed = cancel;
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, cancel);
+    dialog->show();
+    dialog->raise();
+    dialog->primaryButton()->setFocus();
+}
+
+void KosyncPage::dismissDeviceLogin()
+{
+    if (!deviceLogin_)
+        return;
+    deviceLogin_->hide();
+    deviceLogin_->deleteLater();
+    deviceLogin_ = nullptr;
+}
+
 void KosyncPage::hideEvent(QHideEvent *event)
 {
     dismissEditor();
+    if (deviceLogin_) {
+        dismissDeviceLogin();
+        if (qrLoginCancelled)
+            qrLoginCancelled();
+    }
     clearPassword();
     QWidget::hideEvent(event);
 }

@@ -85,6 +85,59 @@ void wait(kosync::Client &client, int timeout = 1000)
         loop.exec();
 }
 
+void storytellerDeviceLogin()
+{
+    QTemporaryDir profile;
+    require(profile.isValid(), "create Storyteller sign-in profile");
+    Network network;
+    const QString base = "https://reader.example/storyteller";
+    const QString prefix = "/storyteller/api/v2";
+    network.pages[prefix + "/server/public"] = {
+        200, R"({"id":"storyteller","capabilities":["progress-sync","progress-sync/v3"]})"
+    };
+    network.routes[prefix + "/device/start"] = {
+        200,
+        R"({"device_code":"fixture-device","user_code":"ABCD-1234","verification_uri":"http://internal/device","interval":1,"expires_in":30})"
+    };
+    network.routes[prefix + "/device/qr/fixture-device"] = { 200, "<svg/>" };
+    network.routes[prefix + "/device/token"] = { 200, R"({"access_token":"fixture-session"})" };
+    network.routes[prefix + "/user"] = {
+        200, R"({"username":"approved-user","permissions":{"bookList":true,"bookRead":true}})"
+    };
+    kosync::Client client(profile.filePath("kosync.json"), nullptr, &network);
+    bool shown = false;
+    client.loginWithDevice(
+            base,
+            [&](const QString &url, const QString &code, const QByteArray &svg) {
+                shown = true;
+                require(url == base + "/device" && code == "ABCD-1234" && svg == "<svg/>",
+                        "device login lost the QR or manual fallback");
+                require(network.last.rawHeader("Authorization").isEmpty(),
+                        "unauthenticated QR request sent credentials");
+                client.cancel();
+            },
+            [](const QString &) { require(false, "cancelled authorization completed"); });
+    wait(client);
+    require(shown && !client.signedIn() && network.calls == 2,
+            "cancelled authorization requested a token");
+
+    bool completed = false;
+    client.loginWithDevice(
+            base, [](const QString &, const QString &, const QByteArray &) {},
+            [&](const QString &error) {
+                require(error.isEmpty(), "Storyteller rejected the device sign-in fixture");
+                completed = true;
+            });
+    wait(client, 4000);
+    require(completed && client.signedIn() && client.username() == "approved-user",
+            "device approval did not install the approved user");
+    require(network.last.url().path() == prefix + "/user"
+                    && network.last.rawHeader("Authorization") == "Bearer fixture-session",
+            "device token was not used on the configured server");
+    require(kosync::Client(profile.filePath("kosync.json")).signedIn(),
+            "device approval did not persist the Storyteller account");
+}
+
 void save(const QString &path, const QByteArray &bytes)
 {
     QFile file(path);
@@ -959,6 +1012,7 @@ void detectServerAndAuthenticate()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    storytellerDeviceLogin();
     if (argc != 4 || QByteArray(argv[1]) != "--server") {
         detectServerAndAuthenticate();
         storytellerAccountAndProgress();

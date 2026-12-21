@@ -41,6 +41,9 @@ public:
 
     void clearPassword();
     void dismissEditor();
+    void showDeviceLogin(const QString &url, const QString &code, const QByteArray &svg);
+    void dismissDeviceLogin();
+    std::function<void()> qrLoginRequested, qrLoginCancelled;
     QPointer<ui::ModalOverlay> editorDialog;
     // Only an explicit tab visit starts server detection. Preparing the page
     // and restoring a selection must not start a network request.
@@ -97,7 +100,8 @@ private:
     ui::CaptionButton *serverButton_, *usernameButton_, *passwordButton_, *deviceNameButton_,
             *matchingButton_;
     ui::DescribedOption *metadataOption_;
-    QPushButton *login_, *logout_, *sync_;
+    QPushButton *login_, *qrLogin_, *logout_, *sync_;
+    QPointer<ui::NoticeModal> deviceLogin_;
     ui::CaptionButton *automaticButton_;
     QLabel *description_, *status_, *lastSync_;
     QWidget *syncInformation_, *nativeSyncNotice_;

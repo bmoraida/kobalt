@@ -7,8 +7,10 @@
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include <QCryptographicHash>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QUuid>
 #include <QUrlQuery>
 #include <algorithm>
@@ -244,6 +246,7 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
                HostLookup *lookup)
     : QObject(parent), accountPath_(std::move(accountPath)), transport_(*this, network, lookup)
 {
+    devicePoll_.setSingleShot(true);
     deviceId_ = QUuid::createUuid().toString();
     // Read after any account write that another client queued.
     accountWriter().flush();
@@ -292,6 +295,8 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
 Client::~Client() = default;
 
 void Client::cancel()
+    devicePoll_.stop();
+    devicePoll_.disconnect(this);
 {
     transport_.cancel();
 }
@@ -555,6 +560,167 @@ void Client::login(const QString &server, const QString &username, const QString
                                   detected(systemLabel(system));
                                   loginAt(resolved, system, username, password, done);
                               });
+struct Client::DeviceLogin
+{
+    QUrl url;
+    QByteArray body;
+    QElapsedTimer elapsed;
+    int expiresMs = 0;
+    int intervalMs = 0;
+    Done done;
+};
+
+void Client::loginWithDevice(const QString &server, DeviceChallenge challenge, Done done)
+{
+    const auto url = serverUrl(server);
+    if (url.isEmpty() || officialServer(url)) {
+        done(message("storyteller.qr_server_required"));
+        return;
+    }
+    if (busy()) {
+        done(message("kosync.busy"));
+        return;
+    }
+    transport_.cancelProbe();
+    transport_.discoverServer(
+            url, [this, challenge, done](const QUrl &base, const QString &system) {
+                if (system != "storyteller") {
+                    done(message(system == "storyteller_v2" ? "storyteller.v3_required"
+                                                            : "storyteller.qr_server_required"));
+                    return;
+                }
+                const auto origin =
+                        base.toEncoded(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment);
+                transport_.requestStoryteller(
+                        serviceUrl(base, "/api/v2/device/start"), {}, "{}", "application/json",
+                        storyteller::maxPublicInfoBytes,
+                        [this, base, origin, challenge, done](int status, const QByteArray &bytes,
+                                                              const QString &error) {
+                            const auto object = QJsonDocument::fromJson(bytes).object();
+                            const auto device = object.value("device_code").toString();
+                            const auto code = object.value("user_code").toString();
+                            const QUrl verification(object.value("verification_uri").toString());
+                            static const QRegularExpression deviceCode(
+                                    QStringLiteral("\\A[A-Za-z0-9_-]{1,256}\\z"));
+                            static const QRegularExpression userCode(
+                                    QStringLiteral("\\A[A-Za-z0-9 -]{1,32}\\z"));
+                            const int seconds = object.value("expires_in").toInt(600);
+                            if (!error.isEmpty() || status != 200
+                                || !deviceCode.match(device).hasMatch()
+                                || !userCode.match(code).hasMatch()
+                                || !verification.path().startsWith('/') || seconds < 1
+                                || seconds > 1800) {
+                                done(!error.isEmpty() ? error : message("kosync.invalid_response"));
+                                return;
+                            }
+                            auto login = std::make_shared<DeviceLogin>();
+                            login->url = base;
+                            login->body = QJsonDocument(qt::object({ { "device_code", device } }))
+                                                  .toJson(QJsonDocument::Compact);
+                            login->intervalMs =
+                                    1000 * qBound(1, object.value("interval").toInt(5), 1800);
+                            login->expiresMs = seconds * 1000;
+                            login->elapsed.start();
+                            login->done = done;
+                            // The server can report an internal hostname behind a proxy. Keep the
+                            // request on the selected server and retain its configured path prefix.
+                            const auto path = verification.path();
+                            auto manual = base;
+                            manual.setPath(path.startsWith(base.path() + '/') ? path
+                                                                              : base.path() + path);
+                            manual.setQuery(verification.query(QUrl::FullyEncoded),
+                                            QUrl::StrictMode);
+                            const auto qr = serviceUrl(base, "/api/v2/device/qr/" + device);
+                            transport_.requestStoryteller(
+                                    qr, {}, {}, {}, 64 * 1024,
+                                    [this, login, challenge, manual, code](int qrStatus,
+                                                                           const QByteArray &svg,
+                                                                           const QString &qrError) {
+                                        connect(&devicePoll_, &QTimer::timeout, this,
+                                                [this, login] { pollDeviceLogin(login); });
+                                        devicePoll_.start(qMin(
+                                                login->intervalMs,
+                                                qMax(0,
+                                                     login->expiresMs
+                                                             - int(login->elapsed.elapsed()))));
+                                        challenge(manual.toString(QUrl::FullyEncoded), code,
+                                                  qrStatus == 200 && qrError.isEmpty()
+                                                          ? svg
+                                                          : QByteArray());
+                                    },
+                                    origin);
+                        },
+                        origin);
+            });
+}
+
+void Client::pollDeviceLogin(const std::shared_ptr<DeviceLogin> &login)
+{
+    const auto finish = [this, login](const QString &error) {
+        devicePoll_.disconnect(this);
+        login->done(error);
+    };
+    if (login->elapsed.elapsed() >= login->expiresMs) {
+        finish(message("storyteller.qr_expired"));
+        return;
+    }
+    transport_.requestStoryteller(
+            serviceUrl(login->url, "/api/v2/device/token"), {}, login->body, "application/json",
+            storyteller::maxPublicInfoBytes,
+            [this, login, finish](int status, const QByteArray &bytes, const QString &error) {
+                const auto reason =
+                        QJsonDocument::fromJson(bytes).object().value("error").toString();
+                if (status == 400 && (reason == "authorization_pending" || reason == "slow_down")) {
+                    if (reason == "slow_down")
+                        login->intervalMs += 5000;
+                    devicePoll_.start(
+                            qMin(login->intervalMs,
+                                 qMax(0, login->expiresMs - int(login->elapsed.elapsed()))));
+                    return;
+                }
+                if (status == 400 && reason == "expired_token") {
+                    finish(message("storyteller.qr_expired"));
+                    return;
+                }
+                if (status == 400 && reason == "access_denied") {
+                    finish(message("storyteller.qr_denied"));
+                    return;
+                }
+                const auto key = storyteller::bearerKey(storyteller::parseAccessToken(bytes));
+                if (status != 200 || !error.isEmpty() || !validBearerKey(login->url, key)) {
+                    finish(error.isEmpty() ? message("kosync.invalid_response") : error);
+                    return;
+                }
+                transport_.requestStoryteller(
+                        serviceUrl(login->url, "/api/v2/user"), key, {}, {},
+                        storyteller::maxPublicInfoBytes,
+                        [this, login, finish, key](int status, const QByteArray &bytes,
+                                                   const QString &error) {
+                            const auto user = QJsonDocument::fromJson(bytes).object();
+                            const auto username = user.value("username").toString().trimmed();
+                            if (status != 200 || !error.isEmpty() || username.isEmpty()) {
+                                finish(error.isEmpty() ? message("kosync.invalid_response")
+                                                       : error);
+                                return;
+                            }
+                            const auto permissions = user.value("permissions").toObject();
+                            if (!permissions.value("bookList").toBool()
+                                || !permissions.value("bookRead").toBool()) {
+                                finish(message("storyteller.token_missing_permission"));
+                                return;
+                            }
+                            const auto last = login->url == server_ && username == username_
+                                    ? lastSync_
+                                    : QDateTime{};
+                            finish(save(login->url, username, key, true, last, deviceName_, false,
+                                        sendMetadata_, manualExplanation_, schedule_,
+                                        QStringLiteral("storyteller"))
+                                           ? QString()
+                                           : message("kosync.storage_error"));
+                        });
+            });
+}
+
 }
 
 void Client::detectSavedServer(ServerDetected detected)

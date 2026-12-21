@@ -118,9 +118,11 @@ void discoveryKeepsAuthenticationBudget(const QString &path)
     // Stand in for time already spent discovering the server.
     deadline->start(1000);
     http.finish(1);
-    require(http.replies.size() == 3 && deadline->interval() == 10000,
-            "authentication gets its complete budget after discovery");
+    // Complete the Storyteller capability probe before KOSync authentication.
     http.finish(2);
+    require(http.replies.size() == 4 && deadline->interval() == 10000,
+            "authentication gets its complete budget after discovery");
+    http.finish(3);
     require(signedIn && !owner.busy(), "authentication completes after discovery");
 }
 
@@ -352,8 +354,8 @@ void finalDuringRead(const QString &path)
     auto current = context();
     const auto radio = std::make_shared<RadioState>();
     Coordinator owner(
-            client, [radio] { return std::make_unique<Radio>(radio); }, [&] { return current; },
-            {}, true);
+            client, [radio] { return std::make_unique<Radio>(radio); }, [&] { return current; }, {},
+            true);
     owner.start(Coordinator::Connection::Background, true);
     radio->connected = true;
     radio->answer(true);

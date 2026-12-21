@@ -2414,6 +2414,13 @@
 "library.book_picker_unavailable" = "This EPUB is unavailable or cannot be read. Choose another book.";
 "library.folder_picker_unavailable" = "This folder is unavailable or cannot be read. Choose another folder.";
 "library.folder_outside_storage" = "Choose a location inside Kindle storage.";
+"storyteller.qr_login" = "Storyteller QR sign-in…";
+"storyteller.qr_title" = "Storyteller sign-in";
+/* Arguments: %1 = verification address, %2 = sign-in code. */
+"storyteller.qr_instructions" = "Scan with your phone, or visit %1 and enter %2. Approve this device to sign in.";
+"storyteller.qr_server_required" = "Enter the address of a Storyteller server that supports Progress Sync v3.";
+"storyteller.qr_expired" = "The Storyteller code expired. Start QR sign-in again.";
+"storyteller.qr_denied" = "Storyteller sign-in was denied.";
 "storyteller.v3_required" = "This Storyteller server does not support Progress Sync v3 yet. Update Storyteller to a version with v3 progress sync.";
 "storyteller.token_missing_permission" = "This Storyteller API token cannot list books. Use your password or an API token that can list and read books.";
 "storyteller.book_not_found" = "This book could not be matched to a book on the Storyteller server.";

@@ -470,14 +470,19 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
 }
 
 void Transport::requestStoryteller(const QUrl &url, const QByteArray &key, const QByteArray &body,
-                                   const QByteArray &contentType, qint64 limit, RawResponse done)
+                                   const QByteArray &contentType, qint64 limit, RawResponse done,
+                                   const QByteArray &origin)
 {
     if (busy()) {
         done(0, {}, strings::get("kosync.busy"));
         return;
     }
     QNetworkRequest request(url);
-    request.setRawHeader("Accept", "application/json");
+    request.setRawHeader("Accept",
+                         !origin.isEmpty() && contentType.isEmpty() ? "image/svg+xml"
+                                                                    : "application/json");
+    if (!origin.isEmpty())
+        request.setRawHeader("Origin", origin);
     if (!key.isEmpty())
         request.setRawHeader("Authorization", key);
     if (!contentType.isEmpty())

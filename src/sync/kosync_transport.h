@@ -39,7 +39,8 @@ public:
                  Response done, bool retryTransient = true);
     using RawResponse = std::function<void(int, QByteArray, QString)>;
     void requestStoryteller(const QUrl &url, const QByteArray &key, const QByteArray &body,
-                            const QByteArray &contentType, qint64 limit, RawResponse done);
+                            const QByteArray &contentType, qint64 limit, RawResponse done,
+                            const QByteArray &origin = {});
 
     using Discovery = std::function<void(const QUrl &, const QString &system)>;
     void discoverServer(const QUrl &server, Discovery done);
