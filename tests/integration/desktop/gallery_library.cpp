@@ -352,7 +352,23 @@ void ScreenshotTests::library()
                                   "Storyteller",
                                   { { "Download folder", "Books", "libraryCatalogFolder", [] {} },
                                     { "Trevelyan's Type Tester", "Trevelyan", "libraryCatalogRow0",
-                                      [] {} } },
+                                      [view] {
+                                          QImage cover(400, 600, QImage::Format_RGB32);
+                                          cover.fill(Qt::darkGray);
+                                          view->showHostBook(
+                                                  "Storyteller",
+                                                  { "Trevelyan's Type Tester", "Trevelyan",
+                                                    "<p>"
+                                                            + QString("A book about type. ")
+                                                                      .repeated(150)
+                                                            + "</p>",
+                                                    cover },
+                                                  { "Download",
+                                                    {},
+                                                    "libraryCatalogDownload",
+                                                    [] {} },
+                                                  [view] { view->closeHostPage(); }, false);
+                                      } } },
                                   [view] { view->closeHostPage(); });
                       } },
             });
@@ -360,6 +376,8 @@ void ScreenshotTests::library()
             QVERIFY(capture(fixture, name + "-kindle-more"));
             press("libraryMoreStoryteller");
             QVERIFY(capture(fixture, name + "-storyteller"));
+            press("libraryCatalogRow0");
+            QVERIFY(capture(fixture, name + "-storyteller-book"));
             press("libraryHostBack");
         }
     }

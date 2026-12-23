@@ -1,6 +1,7 @@
 #pragma once
 #include "library/opds/browser.h"
 #include "storage/record_writer.h"
+#include <QImage>
 #include <QNetworkAccessManager>
 
 namespace kobalt::library {
@@ -28,6 +29,8 @@ private:
     enum class Picker { AddFolder, OpenBook, Download, Wallpaper };
     void openCatalog(bool storyteller);
     void presentCatalog(bool keepPage);
+    void openBook(int index);
+    void presentBook(bool keepPage);
     void editAccount(bool fromCatalog);
     void pick(Picker purpose, QString path);
     void leavePage();
@@ -45,6 +48,9 @@ private:
     opds::Account draft;
     opds::Listing listing;
     bool catalogVisible = false, storyteller = false, loadingCatalog = false;
+    // The book whose page is open, or -1 on the list.
+    int shownBook = -1;
+    QImage shownCover;
     quint64 pickerRequest = 0;
     quint64 themeRequest = 0;
 };

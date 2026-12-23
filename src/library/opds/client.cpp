@@ -1,6 +1,8 @@
 #include "client.h"
 #include "publication/zip_resource.h"
 #include "support/main_thread.h"
+#include <QImageReader>
+#include <QBuffer>
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -16,6 +18,7 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <atomic>
+#include <webp/decode.h>
 
 namespace kobalt::opds {
 namespace {
@@ -44,6 +47,31 @@ QString describe(QNetworkReply *reply)
     if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401)
         return QStringLiteral("The server rejected the username or password.");
     return reply->errorString();
+}
+
+// Storyteller sends WebP covers, which not every device's Qt can read.
+QImage decodeCover(QByteArray bytes)
+{
+    const auto fits = [](int width, int height) {
+        return width > 0 && height > 0 && width <= 2048 && height <= 2048;
+    };
+    const auto *data = reinterpret_cast<const uint8_t *>(bytes.constData());
+    int width = 0, height = 0;
+    if (WebPGetInfo(data, bytes.size(), &width, &height)) {
+        if (!fits(width, height))
+            return {};
+        QImage image(width, height, QImage::Format_ARGB32);
+        if (image.isNull()
+            || !WebPDecodeBGRAInto(data, bytes.size(), image.bits(), image.sizeInBytes(),
+                                   image.bytesPerLine()))
+            return {};
+        return image;
+    }
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);
+    const auto size = reader.size();
+    return fits(size.width(), size.height()) ? reader.read() : QImage();
 }
 
 // Adds " (2)", " (3)" and so on until the name is free.
@@ -130,6 +158,25 @@ void Client::fetch(const QUrl &url)
             emit failed(error);
         else
             emit feedLoaded(feed);
+    });
+}
+
+void Client::fetchImage(const QUrl &url)
+{
+    if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty()
+        || (url.scheme() != "http" && url.scheme() != "https"))
+        return;
+    const auto id = generation;
+    auto *reply = network->get(request(url));
+    limitReply(reply, maxFeedBytes);
+    reply->setParent(this);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, id] {
+        reply->deleteLater();
+        if (id != generation || reply->error() != QNetworkReply::NoError)
+            return;
+        const auto image = decodeCover(reply->readAll());
+        if (!image.isNull())
+            emit imageLoaded(image);
     });
 }
 

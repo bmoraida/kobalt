@@ -59,6 +59,25 @@ int main()
 
     const auto &navigation = feed.entries[0];
     require(!navigation.acquisition, "A subsection entry was taken for a book");
+    const auto edition = [](const char *href) {
+        Entry entry;
+        entry.acquisition = true;
+        entry.links.append({ QStringLiteral("http://opds-spec.org/acquisition"),
+                             QStringLiteral("application/epub+zip"),
+                             {},
+                             QUrl(QString::fromLatin1(href)) });
+        keepPlainEbook(entry);
+        return entry;
+    };
+    require(epubLink(edition("http://host/api/v2/books/a/files?format=readaloud")) == nullptr,
+            "A readaloud edition was offered");
+    const auto ebook = QUrl(QStringLiteral("http://host/api/v2/books/a/files?format=ebook"));
+    for (const auto *href :
+         { "http://host/api/v2/books/a/files?format=ebook", "http://host/api/v2/books/a/files" }) {
+        const auto kept = edition(href);
+        require(epubLink(kept) && epubLink(kept)->href == ebook,
+                "The plain ebook was not requested");
+    }
     require(epubLink(navigation) == nullptr, "A navigation entry offered an EPUB");
 
     const auto &book = feed.entries[1];

@@ -1,4 +1,5 @@
 #include "feed.h"
+#include <QUrlQuery>
 #include <QXmlStreamReader>
 #include <utility>
 
@@ -168,5 +169,32 @@ bool sameServer(const QUrl &root, const QUrl &target)
             && root.scheme().compare(target.scheme(), Qt::CaseInsensitive) == 0
             && root.host().compare(target.host(), Qt::CaseInsensitive) == 0
             && effectivePort(root) == effectivePort(target);
+}
+
+void keepPlainEbook(Entry &entry)
+{
+    const auto format = QStringLiteral("format");
+    for (int i = entry.links.size() - 1; i >= 0; --i) {
+        auto &link = entry.links[i];
+        if (!link.rel.startsWith(acquisitionPrefix))
+            continue;
+        QUrlQuery query(link.href);
+        if (query.queryItemValue(format) == QLatin1String("readaloud")) {
+            entry.links.removeAt(i);
+        } else if (link.href.path().endsWith(QLatin1String("/files"))
+                   && !query.hasQueryItem(format)) {
+            query.addQueryItem(format, QStringLiteral("ebook"));
+            link.href.setQuery(query);
+        }
+    }
+}
+
+const Link *coverLink(const Entry &entry)
+{
+    for (const auto *rel : { "http://opds-spec.org/image", "http://opds-spec.org/image/thumbnail" })
+        for (const auto &link : entry.links)
+            if (link.rel == QLatin1String(rel))
+                return &link;
+    return nullptr;
 }
 } // namespace kobalt::opds

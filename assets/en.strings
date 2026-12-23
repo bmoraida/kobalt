@@ -1,6 +1,7 @@
 /* Kobalt UI strings. Edit values; keep keys and Arguments comments unchanged. */
 "catalog.no_account" = "No catalog account yet. Tap the settings button to add one.";
 "catalog.no_epub" = "No EPUB available";
+"catalog.download" = "Download";
 "catalog.downloading" = "Downloading…";
 "catalog.downloaded" = "Downloaded";
 "storyteller.position_unavailable" = "The synced Storyteller position has no compatible EPUB reference.";

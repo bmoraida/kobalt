@@ -4,11 +4,103 @@
 #include "ui/controls/paging.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/text.h"
+#include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include <QPainter>
+#include <QTextDocumentFragment>
+#include <QTextLayout>
+#include <QtMath>
 
 namespace kobalt::library {
 namespace chrome = ui::metrics::chrome;
+
+// The cover beside the title and author, with the description below. The
+// description flows over as many pages as it needs; the cover stays on the first.
+class BookSheet final : public QWidget
+{
+public:
+    explicit BookSheet(QWidget *parent) : QWidget(parent) { }
+
+    void setBook(const LibraryView::HostBook &value)
+    {
+        book = value;
+        // Some catalogs send markup in their descriptions.
+        if (Qt::mightBeRichText(book.description))
+            book.description = QTextDocumentFragment::fromHtml(book.description).toPlainText();
+        update();
+    }
+
+    int pageCount()
+    {
+        flow(nullptr, -1);
+        return pages;
+    }
+
+    void showPage(int value)
+    {
+        current = value;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setPen(palette().color(QPalette::WindowText));
+        flow(&painter, current);
+    }
+
+private:
+    // Lays the sheet out, painting `page` when there is a painter.
+    void flow(QPainter *painter, int page)
+    {
+        const int inset = chrome::inset;
+        const int width = qMax(1, this->width() - 2 * inset);
+        int y = inset, at = 0;
+        const auto place = [&](const QString &text, const QFont &font, int x, int lineWidth) {
+            QTextLayout layout(QString(text).replace(QLatin1Char('\n'), QChar::LineSeparator), font,
+                               this);
+            QTextOption option;
+            option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+            layout.setTextOption(option);
+            layout.beginLayout();
+            for (auto line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+                line.setLineWidth(lineWidth);
+                const int height = qMax(1, qCeil(line.height()));
+                if (y + height > this->height() - inset && y > inset) {
+                    ++at;
+                    y = inset;
+                }
+                if (painter && at == page)
+                    line.draw(painter, QPointF(x, y));
+                y += height;
+            }
+            layout.endLayout();
+        };
+        int textLeft = inset, coverBottom = 0;
+        if (!book.cover.isNull()) {
+            const QSize size =
+                    book.cover.size().scaled(width / 3, this->height() / 2, Qt::KeepAspectRatio);
+            if (painter && page == 0) {
+                painter->setRenderHint(QPainter::SmoothPixmapTransform);
+                painter->drawImage(QRect(QPoint(inset, inset), size), book.cover);
+            }
+            textLeft += size.width() + inset;
+            coverBottom = inset + size.height();
+        }
+        const int beside = qMax(1, this->width() - inset - textLeft);
+        place(book.title, ui::interfaceFont(chrome::titleText), textLeft, beside);
+        place(book.author, ui::interfaceFont(chrome::descriptionText), textLeft, beside);
+        if (at == 0)
+            y = qMax(y, coverBottom);
+        y += inset;
+        place(book.description, ui::interfaceFont(chrome::descriptionText), inset, width);
+        pages = at + 1;
+    }
+
+    LibraryView::HostBook book;
+    int current = 0, pages = 1;
+};
 
 HostPage::HostPage(QWidget *parent) : ui::Panel(parent)
 {
@@ -22,6 +114,9 @@ HostPage::HostPage(QWidget *parent) : ui::Panel(parent)
     title->setTextFormat(Qt::PlainText);
     ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
     viewport = new QWidget(this);
+    sheet = new BookSheet(this);
+    sheet->setObjectName("libraryBookSheet");
+    sheet->hide();
     pager = new ui::PagerBar(this, "libraryHost");
     pager->onTurn(this, [this](int direction) { pageButton(direction); });
 }
@@ -50,8 +145,22 @@ void HostPage::present(const QString &heading, const QVector<LibraryView::HostAc
         }
         rows.append(row);
     }
-    if (!keepPage)
+    if (!keepPage || showingBook)
         page = 0;
+    showingBook = false;
+    arrange();
+}
+
+void HostPage::presentBook(const QString &heading, const LibraryView::HostBook &book,
+                           const LibraryView::HostAction &action, std::function<void()> onBack,
+                           bool keepPage)
+{
+    const bool keep = keepPage && showingBook;
+    const int kept = page;
+    present(heading, { action }, std::move(onBack), false);
+    showingBook = true;
+    page = keep ? kept : 0;
+    sheet->setBook(book);
     arrange();
 }
 
@@ -89,6 +198,12 @@ void HostPage::arrange()
     back->setGeometry(0, 0, chrome::cellWidth, bar);
     title->setGeometry(chrome::cellWidth + chrome::inset, 0,
                        qMax(1, width() - chrome::cellWidth - 2 * chrome::inset), bar);
+    sheet->setVisible(showingBook);
+    viewport->setVisible(true);
+    if (showingBook) {
+        arrangeBook();
+        return;
+    }
     const int rowHeight = ui::metrics::list::twoLines;
     const int body = height() - chrome::actionHeight;
     const bool paging = rows.size() * rowHeight > body;
@@ -104,6 +219,30 @@ void HostPage::arrange()
             rows[i]->setGeometry(0, slot * rowHeight, width(), rowHeight);
     }
     viewport->setGeometry(0, chrome::actionHeight, width(), qMax(1, available));
+    pager->setGeometry(0, height() - chrome::actionHeight, width(), chrome::actionHeight);
+    pager->setPage(page, pages, {}, true);
+    pager->setVisible(paging);
+}
+
+void HostPage::arrangeBook()
+{
+    const int rowHeight = ui::metrics::list::twoLines;
+    const int body = qMax(1, height() - chrome::actionHeight - rowHeight);
+    sheet->setGeometry(0, chrome::actionHeight, width(), body);
+    int pages = sheet->pageCount();
+    const bool paging = pages > 1;
+    if (paging) {
+        sheet->resize(width(), qMax(1, body - int(chrome::actionHeight)));
+        pages = sheet->pageCount();
+    }
+    page = qBound(0, page, pages - 1);
+    sheet->showPage(page);
+    const int bottom = paging ? int(chrome::actionHeight) : 0;
+    viewport->setGeometry(0, height() - bottom - rowHeight, width(), rowHeight);
+    for (auto *row : rows) {
+        row->setGeometry(0, 0, width(), rowHeight);
+        row->show();
+    }
     pager->setGeometry(0, height() - chrome::actionHeight, width(), chrome::actionHeight);
     pager->setPage(page, pages, {}, true);
     pager->setVisible(paging);

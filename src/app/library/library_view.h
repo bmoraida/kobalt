@@ -93,6 +93,16 @@ public:
     void showHostPage(const QString &title, const QVector<HostAction> &actions,
                       std::function<void()> back, bool keepPage = false);
     void closeHostPage();
+
+    // A page about one book offered by a host: its cover and description.
+    struct HostBook
+    {
+        QString title, author, description;
+        QImage cover;
+    };
+
+    void showHostBook(const QString &heading, const HostBook &book, const HostAction &action,
+                      std::function<void()> back, bool keepPage);
     void editHostText(const QString &title, const QString &value, bool secret,
                       std::function<void(QString)> submit);
     void addHostToggles(std::function<void(bool)> darkChanged, std::function<void()> wifiChanged);

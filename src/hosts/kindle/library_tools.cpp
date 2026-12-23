@@ -59,6 +59,7 @@ LibraryTools::LibraryTools(standalone::StartScreen &screen, library::Store &stor
 {
     connect(&browser, &opds::Browser::loading, this, [this] {
         loadingCatalog = true;
+        shownBook = -1;
         if (catalogVisible)
             presentCatalog(false);
     });
@@ -74,6 +75,13 @@ LibraryTools::LibraryTools(standalone::StartScreen &screen, library::Store &stor
         listing.items[index].detail = detail;
         if (catalogVisible)
             presentCatalog(true);
+    });
+    connect(&browser, &opds::Browser::coverLoaded, this, [this](int index, const QImage &cover) {
+        if (index != shownBook)
+            return;
+        shownCover = cover;
+        if (catalogVisible)
+            presentBook(true);
     });
     connect(&browser, &opds::Browser::folderNeeded, this,
             [this] { pick(Picker::Download, this->storageRoot); });
@@ -163,6 +171,7 @@ void LibraryTools::openCatalog(bool useStoryteller)
 {
     storyteller = useStoryteller;
     listing = {};
+    shownBook = -1;
     if (storyteller) {
         const auto account = kosync::readStorytellerCatalog(syncAccount);
         if (account.url.isEmpty()) {
@@ -181,8 +190,42 @@ void LibraryTools::openCatalog(bool useStoryteller)
     }
 }
 
+void LibraryTools::openBook(int index)
+{
+    shownBook = index;
+    shownCover = {};
+    presentBook(false);
+    browser.loadCover(index);
+}
+
+void LibraryTools::presentBook(bool keepPage)
+{
+    const auto details = browser.details(shownBook);
+    const auto status = listing.items.value(shownBook).detail;
+    Action download{ strings::get("catalog.download"),
+                     status == details.author ? QString() : status,
+                     "libraryCatalogDownload",
+                     {} };
+    if (details.epub)
+        download.run = [this, index = shownBook] { browser.select(index); };
+    screen.library()->showHostBook(
+            listing.title.isEmpty()
+                    ? strings::get(storyteller ? "catalog.storyteller" : "catalog.title")
+                    : listing.title,
+            { details.title, details.author, details.description, shownCover }, download,
+            [this] {
+                shownBook = -1;
+                presentCatalog(true);
+            },
+            keepPage);
+}
+
 void LibraryTools::presentCatalog(bool keepPage)
 {
+    if (shownBook >= 0) {
+        presentBook(keepPage);
+        return;
+    }
     const auto heading = listing.title.isEmpty()
             ? strings::get(storyteller ? "catalog.storyteller" : "catalog.title")
             : listing.title;
@@ -211,8 +254,12 @@ void LibraryTools::presentCatalog(bool keepPage)
         for (int i = 0; i < listing.items.size(); ++i) {
             const auto &item = listing.items[i];
             actions.append(Action{ item.title, item.detail,
-                                   QStringLiteral("libraryCatalogRow%1").arg(i),
-                                   [this, i] { browser.select(i); } });
+                                   QStringLiteral("libraryCatalogRow%1").arg(i), [this, i] {
+                                       if (listing.items.value(i).book)
+                                           openBook(i);
+                                       else
+                                           browser.select(i);
+                                   } });
         }
         if (listing.more)
             actions.append(

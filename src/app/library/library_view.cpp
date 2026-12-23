@@ -469,6 +469,19 @@ void LibraryView::showHostPage(const QString &title, const QVector<HostAction> &
     setDark(dark);
 }
 
+void LibraryView::showHostBook(const QString &heading, const HostBook &book,
+                               const HostAction &action, std::function<void()> back, bool keepPage)
+{
+    closeOverlay();
+    if (!hostPage)
+        hostPage = new HostPage(this);
+    hostPage->setGeometry(rect());
+    hostPage->presentBook(heading, book, action, std::move(back), keepPage);
+    hostPage->show();
+    hostPage->raise();
+    setDark(dark);
+}
+
 void LibraryView::closeHostPage()
 {
     if (hostPage)

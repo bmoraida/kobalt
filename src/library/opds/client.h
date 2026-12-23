@@ -1,5 +1,6 @@
 #pragma once
 #include "feed.h"
+#include <QImage>
 #include <QNetworkRequest>
 #include <QObject>
 #include <QString>
@@ -27,6 +28,8 @@ public:
 
     // Requests a feed. The URL may be the root or a link from a feed.
     void fetch(const QUrl &url);
+    // Requests a picture. One that cannot be fetched or read is dropped quietly.
+    void fetchImage(const QUrl &url);
     // Downloads the entry's EPUB into folder. The folder must already exist.
     void download(const Entry &entry, const QString &folder);
     // Cancels pending requests. Results that arrive afterwards are dropped.
@@ -35,6 +38,7 @@ public:
 signals:
     void feedLoaded(kobalt::opds::Feed feed);
     void downloaded(QString path);
+    void imageLoaded(QImage image);
     void failed(QString message);
 
 private:

@@ -3,6 +3,8 @@
 #include "check.h"
 #include "book_fixtures.h"
 
+#include <QBuffer>
+#include <QImage>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
@@ -79,10 +81,19 @@ public:
                 else if (target == "/opds/new")
                     body = feed("New books",
                                 "<link rel=\"next\" href=\"/opds/new?page=2\"/>"
-                                        + book("First", "/download/1.epub"));
+                                        + book("First", "/download/1.epub")
+                                                  .replace("</entry>",
+                                                           "<summary>About it</summary><link "
+                                                           "rel=\"http://opds-spec.org/image\" "
+                                                           "href=\"/cover.webp\"/></entry>"));
                 else if (target == "/opds/new?page=2")
                     body = feed("New books", book("Second", "/download/2.epub"));
-                else if (target == "/download/1.epub") {
+                else if (target == "/cover.webp") {
+                    // A 20 by 30 black image. Storyteller sends covers as WebP.
+                    type = "image/webp";
+                    body = QByteArray::fromBase64(
+                            "UklGRhoAAABXRUJQVlA4TA0AAAAvE0AHAChAAQrQ/wIAAA==");
+                } else if (target == "/download/1.epub") {
                     type = "application/epub+zip";
                     body = bookBytes;
                 } else if (target == "/download/large.epub") {
@@ -331,6 +342,18 @@ int main(int argc, char **argv)
                     && listings[3].items[0].book && listings[3].items[0].detail == "Ann Author"
                     && listings[3].more && !appendedFlags[3],
             "The section was not listed");
+    // A book's page has its description and fetches its cover with the same sign-in.
+    const auto about = browser.details(0);
+    require(about.title == "First" && about.author == "Ann Author"
+                    && about.description == "About it" && about.epub,
+            "The book's details differ");
+    QSize coverSize;
+    QObject::connect(&browser, &Browser::coverLoaded, &browser,
+                     [&coverSize](int, const QImage &image) { coverSize = image.size(); });
+    browser.loadCover(0);
+    waitFor([&] { return coverSize.isValid(); }, "The cover did not load");
+    require(coverSize == QSize(20, 30), "The cover differs");
+
     browser.more();
     waitFor([&] { return listings.size() == 5; }, "The next page did not load");
     require(listings[4].items.size() == 2 && listings[4].items[1].title == "Second"

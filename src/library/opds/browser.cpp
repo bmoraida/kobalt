@@ -2,6 +2,7 @@
 #include "client.h"
 #include "support/main_thread.h"
 #include "support/strings.h"
+#include <QUrlQuery>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -218,6 +219,10 @@ void Browser::open(const QUrl &url, const QByteArray &authorization)
     delete feeds;
     feeds = new Client(url, {}, {}, network, this);
     feeds->setAuthorization(authorization);
+    delete covers;
+    covers = new Client(url, {}, {}, network, this);
+    covers->setAuthorization(authorization);
+    storyteller = authorization.startsWith("Bearer ");
     // A running download finishes with the client that started it.
     if (downloading < 0) {
         delete downloads;
@@ -252,9 +257,13 @@ void Browser::open(const QUrl &url, const QByteArray &authorization)
                     entries.clear();
                     ++shown;
                 }
-                for (const auto &entry : feed.entries)
+                for (auto entry : feed.entries) {
+                    // Only Storyteller signs in with a token.
+                    if (epubOnly)
+                        keepPlainEbook(entry);
                     if (!epubOnly || !entry.acquisition || epubLink(entry))
                         entries.append(entry);
+                }
                 if (!feed.title.isEmpty())
                     title = feed.title;
                 nextPage = feed.next();
@@ -308,6 +317,40 @@ void Browser::select(int index)
     download(index);
 }
 
+Details Browser::details(int index) const
+{
+    if (index < 0 || index >= entries.size() || !entries[index].acquisition)
+        return {};
+    const auto &entry = entries[index];
+    return { entry.title, entry.author, entry.summary, epubLink(entry) != nullptr };
+}
+
+void Browser::loadCover(int index)
+{
+    if (!covers || index < 0 || index >= entries.size())
+        return;
+    covers->cancel();
+    disconnect(covers, &Client::imageLoaded, this, nullptr);
+    const auto *link = coverLink(entries[index]);
+    if (!link)
+        return;
+    auto url = link->href;
+    QUrlQuery query(url);
+    if (storyteller && query.hasQueryItem(QStringLiteral("w"))
+        && query.hasQueryItem(QStringLiteral("h"))) {
+        query.removeQueryItem(QStringLiteral("w"));
+        query.removeQueryItem(QStringLiteral("h"));
+        query.addQueryItem(QStringLiteral("w"), QStringLiteral("400"));
+        query.addQueryItem(QStringLiteral("h"), QStringLiteral("600"));
+        url.setQuery(query);
+    }
+    connect(covers, &Client::imageLoaded, this, [this, index, at = shown](const QImage &image) {
+        if (at == shown)
+            emit coverLoaded(index, image);
+    });
+    covers->fetchImage(url);
+}
+
 void Browser::download(int index)
 {
     downloading = downloadRow = index;
@@ -338,6 +381,8 @@ void Browser::close()
 {
     if (feeds)
         feeds->cancel();
+    if (covers)
+        covers->cancel();
     appending = false;
     waiting = -1;
     ++shown;

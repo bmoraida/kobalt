@@ -41,6 +41,14 @@ bool parseFeed(const QByteArray &xml, const QUrl &base, Feed *feed, QString *err
 // Only links that OPDS names as acquisition links with an EPUB type count.
 const Link *epubLink(const Entry &entry);
 
+// Storyteller's readaloud EPUB carries the whole audiobook. Removes the links
+// to it, and asks for the plain ebook where a file link names no format, as
+// the server would otherwise send the readaloud.
+void keepPlainEbook(Entry &entry);
+
+// The entry's cover picture: the full image when offered, else the thumbnail.
+const Link *coverLink(const Entry &entry);
+
 // A file name from the title and author, with path separators and control
 // characters removed and the length capped. Never empty.
 QString fileName(const Entry &entry);

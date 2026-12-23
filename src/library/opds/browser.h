@@ -1,5 +1,6 @@
 #pragma once
 #include "feed.h"
+#include <QImage>
 #include <QObject>
 #include <QString>
 #include <QUrl>
@@ -40,6 +41,13 @@ struct Listing
     bool more = false;
 };
 
+// What a book's own page shows.
+struct Details
+{
+    QString title, author, description;
+    bool epub = false;
+};
+
 // Walks a catalog for the Library's catalog screen: it opens feeds, keeps the
 // way back, loads further pages and downloads books into the chosen folder.
 // The network manager belongs to the caller and must outlive the browser.
@@ -60,6 +68,9 @@ public:
     void open(const QUrl &url, const QByteArray &authorization);
     // Opens a section, or downloads a book.
     void select(int index);
+    // The book at a row, and its cover, which arrives as coverLoaded.
+    Details details(int index) const;
+    void loadCover(int index);
     // Returns to the previous feed. False at the first feed.
     bool back();
     // Loads the feed's next page and appends it.
@@ -77,6 +88,7 @@ signals:
     // The status of one row changed, for example while its book downloads.
     void itemChanged(int index, QString detail);
     void downloaded(QString path);
+    void coverLoaded(int index, QImage cover);
     // A book was chosen before a download folder.
     void folderNeeded();
     void saveFailed(QString message);
@@ -86,7 +98,9 @@ private:
     QNetworkAccessManager *network;
     Account current;
     bool loaded = false;
-    Client *feeds = nullptr, *downloads = nullptr;
+    Client *feeds = nullptr, *downloads = nullptr, *covers = nullptr;
+    // Storyteller sends a small thumbnail unless a size is asked for.
+    bool storyteller = false;
     QVector<QUrl> trail;
     QVector<Entry> entries;
     QString title;
