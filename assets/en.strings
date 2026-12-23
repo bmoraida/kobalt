@@ -2435,11 +2435,8 @@
 "about.unofficial_kindle_platform" = "Unofficial Kindle build · Fork of Kobalt (Qt %1)";
 "features.wifi_switch" = "Wi-Fi switch";
 "features.wifi_switch_description" = "Hides the Wi-Fi switch in the reading menu and the Library. Airplane mode in System settings still works.";
-"kosync.quiet_open" = "Check in the background";
-"kosync.quiet_open_description" = "Opens the book at once and checks while you read. Kobalt asks only if another device is further along.";
 "library.kindle_updates" = "Kindle updates";
 "library.kindle_update_instructions" = "Return to Kindle Home, then run the update through KPM.";
 "library.dark_mode_save_failed" = "Dark mode could not be saved.";
 "settings.kindle_exit_description" = "Save your reading position and return to Kindle Home.";
-"kosync.quiet_check_status" = "Syncing progress…";
 "library.dark_mode" = "Dark mode";

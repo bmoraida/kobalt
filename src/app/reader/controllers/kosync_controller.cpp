@@ -315,8 +315,6 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     openingGrace.stop();
                     presentationReady = {};
                     hideOpening();
-                    if (page->notice == strings::get("kosync.quiet_check_status"))
-                        page->notice.clear();
                     break;
                 case Coordinator::EventKind::FinalStarted:
                     hideOpening();
@@ -607,8 +605,8 @@ void KosyncController::preparePresentation(std::function<void(bool)> finished)
 {
     if (brand == ReaderBrand::PocketBook || syncStarted || book.usesNativeCloudSync()
         || !client->signedIn() || !automatic() || !client->schedule().onOpen
-        || client->schedule().quietOpen || book.pendingProgress() || book.deviceTransition()
-        || session->pages() <= 0 || session->temporaryTypography()) {
+        || book.pendingProgress() || book.deviceTransition() || session->pages() <= 0
+        || session->temporaryTypography()) {
         finished(true);
         return;
     }
@@ -678,14 +676,8 @@ void KosyncController::synchronize(bool interactive)
         return;
     syncStarted = true;
     submitted = intervalClock.elapsed();
-    if (opening && brand != ReaderBrand::PocketBook) {
-        if (!client->schedule().quietOpen)
-            showOpening();
-        else if (page->notice.isEmpty()) {
-            page->notice = strings::get("kosync.quiet_check_status");
-            callbacks.refresh();
-        }
-    }
+    if (opening && brand != ReaderBrand::PocketBook)
+        showOpening();
     using Connection = kosync::SyncCoordinator::Connection;
     const auto connection = interactive ? Connection::Interactive
             : opening                   ? Connection::Background
@@ -761,8 +753,6 @@ void KosyncController::restart()
 
 void KosyncController::finish(const QString &message, bool finishing)
 {
-    if (page->notice == strings::get("kosync.quiet_check_status"))
-        page->notice.clear();
     if (settingsPage)
         settingsPage->setLastSync(client->lastSync());
     const bool opening = openingNotice;

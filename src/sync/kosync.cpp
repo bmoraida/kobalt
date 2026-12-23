@@ -286,7 +286,6 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
         schedule_.minutes = minutes.toInt();
     schedule_.wakeWifi = object.value("wake_wifi").toBool(false);
     schedule_.onOpen = object.value("sync_on_open").toBool(true);
-    schedule_.quietOpen = object.value("sync_on_open_quietly").toBool(false);
     schedule_.onSleepWake = object.value("sync_on_sleep_wake").toBool(true);
     schedule_.onClose = object.value("sync_on_close").toBool(true);
     schedule_.autoApplyForward = object.value("auto_apply_forward").toBool(false);
@@ -295,9 +294,9 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
 Client::~Client() = default;
 
 void Client::cancel()
+{
     devicePoll_.stop();
     devicePoll_.disconnect(this);
-{
     transport_.cancel();
 }
 
@@ -353,7 +352,6 @@ bool writeAccount(const QString &path, const Account &account)
     object["sync_interval_minutes"] = account.schedule.minutes;
     object["wake_wifi"] = account.schedule.wakeWifi;
     object["sync_on_open"] = account.schedule.onOpen;
-    object["sync_on_open_quietly"] = account.schedule.quietOpen;
     object["sync_on_sleep_wake"] = account.schedule.onSleepWake;
     object["sync_on_close"] = account.schedule.onClose;
     object["auto_apply_forward"] = account.schedule.autoApplyForward;
@@ -560,6 +558,8 @@ void Client::login(const QString &server, const QString &username, const QString
                                   detected(systemLabel(system));
                                   loginAt(resolved, system, username, password, done);
                               });
+}
+
 struct Client::DeviceLogin
 {
     QUrl url;
@@ -719,8 +719,6 @@ void Client::pollDeviceLogin(const std::shared_ptr<DeviceLogin> &login)
                                            : message("kosync.storage_error"));
                         });
             });
-}
-
 }
 
 void Client::detectSavedServer(ServerDetected detected)
