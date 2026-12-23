@@ -360,6 +360,53 @@ void ReaderLifecycleTests::sleepRandomStatusUntilWake_data()
     }
 }
 
+// The first sleep after opening must show the wallpaper at screen resolution,
+// even though the page has no size yet when the decode is requested.
+void ReaderLifecycleTests::sleepWallpaperKeepsFullResolution()
+{
+    const auto paths = testPaths();
+    QTemporaryDir wallpapers;
+    QVERIFY(wallpapers.isValid());
+    QImage wallpaper(400, 500, QImage::Format_RGB32);
+    wallpaper.fill(Qt::white);
+    for (int x = 0; x < wallpaper.width(); x += 8) {
+        QPainter painter(&wallpaper);
+        painter.fillRect(x, 0, 4, wallpaper.height(), Qt::black);
+    }
+    QVERIFY(wallpaper.save(wallpapers.filePath("stripes.png")));
+    QJsonObject preferences;
+    sleep::Custom custom;
+    custom.sleep = { sleep::Mode::Wallpaper, sleep::Design::Bookmark, "stripes.png" };
+    sleep::setCustom(preferences, custom);
+    sleep::setDesign(preferences, sleep::Design::Custom);
+    QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    const auto state = std::make_shared<test::SleepPresentationState>();
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.lifecycle.sleepWallpaperDirectories = { wallpapers.path() };
+        services.display.presentation = [state](QWidget *) {
+            return std::make_unique<test::HostPresentation>(state);
+        };
+    };
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(textBook);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    host.window()->show();
+    QTRY_VERIFY(host.window()->readyForPresentation());
+    host.window()->sleepReader();
+    host.window()->sleepViewReady();
+    QVERIFY(!state->image.isNull());
+    int darkest = 255, lightest = 0;
+    for (int x = 0; x < state->image.width(); ++x) {
+        const int gray = qGray(state->image.pixel(x, state->image.height() / 2));
+        darkest = qMin(darkest, gray);
+        lightest = qMax(lightest, gray);
+    }
+    QVERIFY2(darkest < 32 && lightest > 224,
+             qPrintable(QStringLiteral("stripes blurred to %1..%2").arg(darkest).arg(lightest)));
+}
+
 void ReaderLifecycleTests::sleepRandomStatusUntilWake()
 {
     QFETCH(bool, privateBook);

@@ -523,6 +523,7 @@ private:
     void clearExitSyncWait();
     bool exitPending = false, exportRunning = false;
     bool lifecycleHidden = false;
+    quint64 wakeCount = 0;
     ui::Panel *exitPaper = nullptr;
     bool sleepNeedsImageCleanup = true;
     QTimer *clockTimer = nullptr;

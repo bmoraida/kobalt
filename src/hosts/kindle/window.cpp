@@ -132,6 +132,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     retirementView->hide();
     connect(device.get(), &Device::sleepingChanged, this, &Window::sleepingChanged);
     connect(device.get(), &Device::sleepFrameChanged, this, &Window::updateSleepView);
+    connect(wallpapers.get(), &SleepWallpapers::prepared, this, [this] {
+        if (std::exchange(wallpaperAwaited, false))
+            updateSleepView();
+    });
     connect(device.get(), &Device::usbRequested, this, &QWidget::close);
     connect(device.get(), &Device::lifecycleFailed, this, [this](const QString &error) {
         deviceFailure = true;
@@ -326,6 +330,12 @@ void Window::prepareLibraryWallpaper()
 void Window::updateSleepView()
 {
     if (!device->state().sleeping)
+        return;
+    // Leave the Library on screen until the first picture is decoded, rather
+    // than sleep on the small cover that would stand in for it.
+    wallpaperAwaited = stack->currentWidget() == start && wallpapers->pending()
+            && wallpapers->image().isNull();
+    if (wallpaperAwaited)
         return;
     if (windowHandle())
         ::kindle::requestSleepFrame(*windowHandle());

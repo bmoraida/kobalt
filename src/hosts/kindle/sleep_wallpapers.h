@@ -29,6 +29,9 @@ public:
     // `grayscale` keeps it at one byte a pixel for grayscale panels.
     void prepare(QSize screen, bool grayscale);
 
+    // A picture is still being decoded.
+    bool pending() const { return delivered != generation; }
+
     // The prepared picture, or a null image when the folder has none yet.
     const QImage &image() const { return image_; }
 
@@ -45,7 +48,7 @@ private:
     bool folderUnsaved = false;
     quint64 saveGeneration = 0;
     QImage image_;
-    quint64 generation = 0;
+    quint64 generation = 0, delivered = 0;
     QSize lastScreen;
     bool lastGrayscale = false;
 };

@@ -262,6 +262,23 @@ void Reader::sleepReader(bool externalScreenVisible)
     sleepSave = SleepSave::Waiting;
     sleepSavePosition = session->state().value("position").toString();
     clearPendingExit();
+    QPointer<Reader> guard(this);
+    // Wait for a wallpaper that is still decoding, rather than sleep without it.
+    const auto wakes = wakeCount;
+    QElapsedTimer decodeDeadline;
+    decodeDeadline.start();
+    while (sleepController->wallpaperPending() && decodeDeadline.elapsed() < 3000) {
+        QEventLoop wait;
+        QTimer::singleShot(100, &wait, &QEventLoop::quit);
+        connect(this, &QObject::destroyed, &wait, &QEventLoop::quit);
+        wait.exec(QEventLoop::ExcludeUserInputEvents);
+        if (!guard || !hostLifecycle->currentRequest(sleepRequest))
+            return;
+        if (wakes != wakeCount) {
+            sleepSave = SleepSave::Idle;
+            return;
+        }
+    }
     const bool color = hasColorDisplay();
     if (externalScreenVisible)
         sleepNeedsImageCleanup = true;
@@ -288,7 +305,6 @@ void Reader::sleepReader(bool externalScreenVisible)
     // unchanged position writes no progress; the drain below then ends the
     // session in a short transaction of its own. Keep the sleep interval
     // intact so a short sleep can resume the same local session.
-    QPointer<Reader> guard(this);
     mainthread::blocking("native sleep save");
     QElapsedTimer saveDeadline;
     saveDeadline.start();
@@ -382,6 +398,7 @@ void Reader::sleepViewReady()
 
 void Reader::wakeReader()
 {
+    ++wakeCount;
     sleepController->removePrivateFrame();
     cancelWifiPowerAtSleep();
     progressSync.beginWake();

@@ -79,7 +79,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - The question button in the editor's header explains this. Kobalt records the previous value when it adds its folder. Uninstall restores that value if the setting still matches what Kobalt wrote.
   - Kobalt adds `.adds/kobalt` to Nickel's `ExcludeSyncFolders` setting when it starts, so these images and the PNGs for PNG over text stay out of My Books. It keeps any exclusion that is already set, and does nothing when that already covers `.adds/kobalt`.
   - Removing Kobalt takes its part out again. The Background row has one stop for each file and a Random wallpaper stop before them. Random picks a file at random again after each wake, which can be the same one.
-  - Kobalt decodes wallpapers off the reading thread when a book opens, and again after wake only for Random. They are scaled to cover the screen within the image limit. The Custom editor decodes a wallpaper at the size of its preview.
+  - Kobalt decodes wallpapers off the reading thread when a book opens, and again after wake only for Random. They are scaled to cover the screen within the image limit. The Custom editor decodes a wallpaper at the size of its preview. If sleep arrives before the first decode has finished, Kobalt waits up to 3 seconds for it, in a book and, on Kindle, in the Library.
   - A wallpaper fills the screen and is cropped at its longer side. Without a usable wallpaper, the reading page stands in, as for a book without a cover.
 
 - A status can move.

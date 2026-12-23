@@ -113,6 +113,7 @@ void SleepWallpapers::prepare(QSize screen, bool grayscale)
                 [guard, id, image = std::move(image)]() mutable {
                     if (!guard || guard->generation != id)
                         return;
+                    guard->delivered = id;
                     guard->image_ = std::move(image);
                     emit guard->prepared();
                 },

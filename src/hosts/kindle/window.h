@@ -85,6 +85,7 @@ private:
     bool deviceFailure = false;
     bool exitFramePending = false, exitFrameReady = false;
     bool preview = false;
+    bool wallpaperAwaited = false;
     int bottomInset = 0;
     int readerAngle = 0;
     QSize readerPixels() const;

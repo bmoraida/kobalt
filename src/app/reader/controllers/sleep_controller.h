@@ -59,6 +59,9 @@ public:
     void prepareWallpapers();
     void releaseUnusedImages();
 
+    // A wallpaper that sleep needs is still decoding and no earlier one can stand in.
+    bool wallpaperPending() const { return sleepWallpaperPending; }
+
     bool hasOverlay() const { return !sleepOverlay.isNull(); }
 
     bool hasCover() const { return !sleepCover.isNull(); }
@@ -114,6 +117,7 @@ private:
 
     QImage sleepImage, sleepCover, sleepOverlay;
     bool sleepOverlayLoading = false;
+    bool sleepWallpaperPending = false;
     QImage sleepWallpaper, sleepOffWallpaper;
     QStringList sleepWallpaperNames;
     quint64 sleepWallpaperRequest = 0;
