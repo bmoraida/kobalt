@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QPointer>
 #include <QThreadPool>
+#include <QTimer>
 
 namespace kobalt::kindle {
 namespace {
@@ -88,7 +89,7 @@ LibraryTools::LibraryTools(standalone::StartScreen &screen, library::Store &stor
     connect(&browser, &opds::Browser::downloaded, this,
             [this](const QString &path) { this->store.importBook(path); });
     connect(&browser, &opds::Browser::saveFailed, this, [this](const QString &message) {
-        this->screen.library()->showNotice(strings::get("catalog.account"), message);
+        this->screen.library()->showNotice(strings::get("catalog.storyteller"), message);
     });
     connect(&wallpapers, &SleepWallpapers::saveFailed, this, [this] {
         this->screen.library()->showNotice(strings::get("library.sleep_wallpapers"),
@@ -96,17 +97,15 @@ LibraryTools::LibraryTools(standalone::StartScreen &screen, library::Store &stor
     });
 }
 
+LibraryTools::~LibraryTools() = default;
+
 void LibraryTools::configure(library::LibraryView &view)
 {
     view.setHostActions({
-            { strings::get("catalog.title"),
-              {},
-              "libraryMoreCatalog",
-              [this] { openCatalog(false); } },
             { strings::get("catalog.storyteller"),
               {},
               "libraryMoreStoryteller",
-              [this] { openCatalog(true); } },
+              [this] { openCatalog(); } },
             { strings::get("library.sleep_wallpapers"),
               {},
               "libraryMoreWallpapers",
@@ -167,27 +166,23 @@ void LibraryTools::configure(library::LibraryView &view)
     updateWifi();
 }
 
-void LibraryTools::openCatalog(bool useStoryteller)
+void LibraryTools::openCatalog()
 {
-    storyteller = useStoryteller;
+    ++signInRequest;
+    sync.reset();
     listing = {};
     shownBook = -1;
-    if (storyteller) {
-        const auto account = kosync::readStorytellerCatalog(syncAccount);
-        if (account.url.isEmpty()) {
-            screen.library()->showNotice(strings::get("catalog.storyteller"),
-                                         strings::get("catalog.storyteller_sign_in"));
-            return;
-        }
-        catalogVisible = true;
-        browser.open(account.url, account.authorization);
-    } else if (!browser.account().url.isValid()) {
-        draft = browser.account();
-        editAccount(false);
-    } else {
-        catalogVisible = true;
-        browser.open();
+    const auto account = kosync::readStorytellerCatalog(syncAccount);
+    if (account.url.isEmpty()) {
+        // Read the account again: the reader may have changed it since.
+        sync = std::make_unique<kosync::Client>(syncAccount);
+        signInServer = signInUsername = signInPassword = {};
+        signingIn = false;
+        presentSignIn();
+        return;
     }
+    catalogVisible = true;
+    browser.open(account.url, account.authorization);
 }
 
 void LibraryTools::openBook(int index)
@@ -209,9 +204,7 @@ void LibraryTools::presentBook(bool keepPage)
     if (details.epub)
         download.run = [this, index = shownBook] { browser.select(index); };
     screen.library()->showHostBook(
-            listing.title.isEmpty()
-                    ? strings::get(storyteller ? "catalog.storyteller" : "catalog.title")
-                    : listing.title,
+            listing.title.isEmpty() ? strings::get("catalog.storyteller") : listing.title,
             { details.title, details.author, details.description, shownCover }, download,
             [this] {
                 shownBook = -1;
@@ -226,9 +219,8 @@ void LibraryTools::presentCatalog(bool keepPage)
         presentBook(keepPage);
         return;
     }
-    const auto heading = listing.title.isEmpty()
-            ? strings::get(storyteller ? "catalog.storyteller" : "catalog.title")
-            : listing.title;
+    const auto heading =
+            listing.title.isEmpty() ? strings::get("catalog.storyteller") : listing.title;
     QVector<Action> actions;
     actions.append(Action{ strings::get("catalog.folder"),
                            browser.folder().isEmpty() ? strings::get("catalog.folder_not_selected")
@@ -238,12 +230,6 @@ void LibraryTools::presentCatalog(bool keepPage)
                                pick(Picker::Download,
                                     QFileInfo(folder).isDir() ? folder : storageRoot);
                            } });
-    if (!storyteller)
-        actions.append(
-                Action{ strings::get("catalog.account"), {}, "libraryCatalogAccount", [this] {
-                           draft = browser.account();
-                           editAccount(true);
-                       } });
     if (loadingCatalog || !listing.error.isEmpty() || listing.items.isEmpty()) {
         const auto status = loadingCatalog ? strings::get("catalog.loading")
                 : listing.error.isEmpty()  ? strings::get("catalog.empty")
@@ -276,51 +262,96 @@ void LibraryTools::presentCatalog(bool keepPage)
             keepPage);
 }
 
-void LibraryTools::editAccount(bool fromCatalog)
+// The same sign-in as Settings → Sync in the reader, for a device with no book
+// to open yet. It saves the same account, so the reader syncs with it too.
+void LibraryTools::presentSignIn()
 {
     catalogVisible = false;
     QVector<Action> actions;
-    const char *keys[] = { "catalog.address", "kosync.username", "kosync.password" };
-    const QString values[] = { draft.url.toString(), draft.username, draft.password };
-    for (int field = 0; field < 3; ++field) {
-        const auto label = strings::get(keys[field]);
-        const bool secret = field == 2;
-        const auto value = values[field];
+    if (signingIn) {
         actions.append(
-                Action{ label, secret && !value.isEmpty() ? QStringLiteral("••••••••") : value,
-                        QStringLiteral("libraryCatalogField%1").arg(field),
-                        [this, label, value, field, secret, fromCatalog] {
-                            screen.library()->editHostText(
-                                    label, value, secret, [this, field, fromCatalog](QString text) {
-                                        if (field == 0)
-                                            draft.url = opds::catalogUrl(text);
-                                        else if (field == 1)
-                                            draft.username = text.trimmed();
-                                        else
-                                            draft.password = std::move(text);
-                                        editAccount(fromCatalog);
-                                    });
-                        } });
+                Action{ strings::get("kosync.server"), signInServer, "librarySignInServer", {} });
+        actions.append(Action{ strings::get("kosync.signing_in"), {}, "librarySignInStatus", {} });
+    } else {
+        const char *keys[] = { "kosync.server", "kosync.username", "kosync.password" };
+        QString *values[] = { &signInServer, &signInUsername, &signInPassword };
+        for (int field = 0; field < 3; ++field) {
+            const auto label = strings::get(keys[field]);
+            const bool secret = field == 2;
+            auto *value = values[field];
+            actions.append(Action{
+                    label, secret && !value->isEmpty() ? QStringLiteral("••••••••") : *value,
+                    QStringLiteral("librarySignInField%1").arg(field),
+                    [this, label, value, field, secret] {
+                        // Use HTTPS as the default when the server has not been set.
+                        screen.library()->editHostText(
+                                label,
+                                field == 0 && value->isEmpty() ? QStringLiteral("https://")
+                                                               : *value,
+                                secret, [this, value, field, secret](QString text) {
+                                    // An address without a scheme uses HTTPS.
+                                    if (field == 0)
+                                        text = opds::catalogUrl(text).toString();
+                                    *value = secret ? text : text.trimmed();
+                                    presentSignIn();
+                                });
+                    } });
+        }
+        actions.append(Action{
+                strings::get("kosync.login"), {}, "librarySignIn", [this] { signIn(false); } });
+        actions.append(
+                Action{ strings::get("storyteller.qr_login"), {}, "librarySignInCode", [this] {
+                           signIn(true);
+                       } });
     }
-    actions.append(Action{ strings::get("catalog.connect"), {}, "libraryCatalogConnect", [this] {
-                              if (!draft.url.isValid()) {
-                                  screen.library()->showNotice(
-                                          strings::get("catalog.account"),
-                                          strings::get("catalog.invalid_address"));
-                                  return;
-                              }
-                              browser.setAccount(draft.url, draft.username, draft.password);
-                              draft = {};
-                              openCatalog(false);
-                          } });
-    screen.library()->showHostPage(strings::get("catalog.account"), actions, [this, fromCatalog] {
-        draft = {};
-        if (fromCatalog) {
-            catalogVisible = true;
-            presentCatalog(true);
-        } else
-            leavePage();
-    });
+    screen.library()->showHostPage(strings::get("storyteller.qr_title"), actions,
+                                   [this] { leavePage(); });
+}
+
+void LibraryTools::signIn(bool withCode)
+{
+    const auto fail = [this](const QString &error) {
+        signingIn = false;
+        presentSignIn();
+        screen.library()->showNotice(strings::get("storyteller.qr_title"), error);
+    };
+    const auto request = ++signInRequest;
+    const auto done = [this, request, fail](const QString &error) {
+        if (request != signInRequest)
+            return;
+        // The client reports from inside its own request. Leave it first.
+        QTimer::singleShot(0, this, [this, request, fail, error] {
+            if (request != signInRequest)
+                return;
+            signInPassword.clear();
+            if (!error.isEmpty())
+                fail(error);
+            else if (kosync::readStorytellerCatalog(syncAccount).url.isEmpty())
+                // A password also signs in to other sync servers, which have no catalog.
+                fail(strings::get("storyteller.qr_server_required"));
+            else
+                openCatalog();
+        });
+    };
+    signingIn = true;
+    presentSignIn();
+    if (withCode)
+        sync->loginWithDevice(
+                signInServer,
+                [this, request](const QString &url, const QString &code, const QByteArray &qr) {
+                    if (request != signInRequest)
+                        return;
+                    screen.library()->showDeviceLogin(url, code, qr, [this] {
+                        ++signInRequest;
+                        sync->cancel();
+                        signingIn = false;
+                        presentSignIn();
+                    });
+                },
+                done);
+    else
+        // The empty callback asks the client to find out which server this is.
+        sync->login(signInServer, signInUsername, signInPassword, done, [](const QString &) { });
 }
 
 void LibraryTools::pick(Picker purpose, QString path)
@@ -404,6 +435,9 @@ void LibraryTools::pick(Picker purpose, QString path)
 void LibraryTools::leavePage()
 {
     ++pickerRequest;
+    ++signInRequest;
+    sync.reset();
+    signInPassword.clear();
     catalogVisible = false;
     browser.close();
     screen.library()->closeHostPage();

@@ -2,7 +2,7 @@
 #include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
 #include "kosync_page.h"
-#include <lunasvg.h>
+#include "app/messages/device_login_message.h"
 #include "kosync_schedule_sheet.h"
 #include "ui/controls/text.h"
 #include "ui/style/look.h"
@@ -698,34 +698,8 @@ void KosyncPage::dismissMatchingChoices()
 void KosyncPage::showDeviceLogin(const QString &url, const QString &code, const QByteArray &svg)
 {
     dismissDeviceLogin();
-    auto *dialog = new ui::NoticeModal(overlayParent_,
-                                       { strings::get("storyteller.qr_instructions").arg(url, code),
-                                         strings::get("storyteller.qr_title"),
-                                         {} },
-                                       { strings::get("common.cancel"), "storytellerQrCancel" });
+    auto *dialog = deviceLoginMessage(overlayParent_, url, code, svg);
     deviceLogin_ = dialog;
-    dialog->setObjectName("storytellerQrDialog");
-    dialog->descriptionLabel()->setTextFormat(Qt::PlainText);
-    if (!svg.isEmpty()) {
-        const auto document = lunasvg::Document::loadFromData(svg.constData(), size_t(svg.size()));
-        if (document) {
-            const int side = qMin(ui::px(260), overlayParent_->height() / 3);
-            auto bitmap = document->renderToBitmap(side, side, 0xffffffff);
-            if (bitmap.data()) {
-                const QImage image(bitmap.data(), bitmap.width(), bitmap.height(), bitmap.stride(),
-                                   QImage::Format_ARGB32_Premultiplied);
-                const int margin = ui::px(16);
-                QImage padded(image.width() + 2 * margin, image.height() + 2 * margin,
-                              QImage::Format_RGB32);
-                padded.fill(Qt::white);
-                {
-                    QPainter painter(&padded);
-                    painter.drawImage(margin, margin, image);
-                }
-                dialog->card()->image(padded);
-            }
-        }
-    }
     const auto cancel = [this] {
         dismissDeviceLogin();
         if (qrLoginCancelled)

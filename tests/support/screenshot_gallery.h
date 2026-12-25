@@ -328,6 +328,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "library-kindle-more", "Kindle Library options" },
         { "library-storyteller", "Storyteller EPUB catalog" },
         { "library-storyteller-book", "Storyteller book details" },
+        { "library-storyteller-sign-in", "Storyteller sign-in from the Library" },
+        { "library-storyteller-sign-in-code", "Storyteller sign-in code in the Library" },
         { "library-about", "About Kobalt from the Library" },
         { "library-acknowledgments", "Acknowledgments from the Library" },
         { "library-license", "License from the Library" },

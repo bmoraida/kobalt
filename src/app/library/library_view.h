@@ -105,6 +105,10 @@ public:
                       std::function<void()> back, bool keepPage);
     void editHostText(const QString &title, const QString &value, bool secret,
                       std::function<void(QString)> submit);
+    // The code a host shows while a server waits for approval from another
+    // device. Another overlay or host page replaces it without cancelling.
+    void showDeviceLogin(const QString &url, const QString &code, const QByteArray &svg,
+                         std::function<void()> cancelled);
     void addHostToggles(std::function<void(bool)> darkChanged, std::function<void()> wifiChanged);
     void setHostWifi(bool enabled, bool connected, int strength);
     void showCoverLabels();

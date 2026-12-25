@@ -2394,14 +2394,7 @@
 "sleep.follow_orientation" = "Follow reading orientation";
 "sleep.rotation_enabled" = "Your sleep screen will now also use landscape.";
 "sleep.rotation_disabled" = "Your sleep screen will only use portrait.";
-"catalog.title" = "Catalog";
 "catalog.storyteller" = "Storyteller";
-"catalog.storyteller_sign_in" = "Open a book and sign in to Storyteller under Settings → Sync.";
-"catalog.storyteller_sign_in_again" = "Storyteller rejected the saved sign-in. Sign in again under Settings → Sync.";
-"catalog.account" = "Catalog account";
-"catalog.address" = "Catalog address";
-"catalog.account_description" = "Enter the address of an OPDS catalog, such as a Calibre-Web server. The username and password are optional.";
-"catalog.connect" = "Save and connect";
 "catalog.loading" = "Loading catalog…";
 "catalog.empty" = "This section is empty.";
 "catalog.folder" = "Download folder";
@@ -2409,7 +2402,6 @@
 "catalog.load_more" = "Load more";
 "catalog.choose_folder" = "Download folder";
 "catalog.folder_description" = "Downloaded books are saved in this folder.";
-"catalog.invalid_address" = "Enter a catalog address such as books.example.org/opds.";
 "library.folder_picker_description" = "EPUBs in subfolders are included.";
 "library.sleep_wallpapers" = "Sleep wallpapers";
 "library.book_picker_unavailable" = "This EPUB is unavailable or cannot be read. Choose another book.";

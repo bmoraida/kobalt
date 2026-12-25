@@ -4,6 +4,7 @@
 #include "book_pages.h"
 #include "library_panels.h"
 #include "library_host_page.h"
+#include "app/messages/device_login_message.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/loading.h"
@@ -377,7 +378,29 @@ void LibraryView::showNotice(const QString &title, const QString &message)
     notice->setFocus();
 }
 
+void LibraryView::showDeviceLogin(const QString &url, const QString &code, const QByteArray &svg,
+                                  std::function<void()> cancelled)
+{
+    closeOverlay();
+    auto *dialog = deviceLoginMessage(this, url, code, svg);
+    overlay = dialog;
+    const auto cancel = [this, dialog, cancelled = std::move(cancelled)] {
+        if (overlay != dialog)
+            return;
+        closeOverlay();
+        cancelled();
+    };
+    dialog->dismissed = cancel;
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, cancel);
+    setDark(dark);
+    dialog->setGeometry(rect());
+    dialog->show();
+    dialog->raise();
+    dialog->primaryButton()->setFocus();
+}
+
 void LibraryView::pageButton(int direction)
+
 {
     if (!isVisible() || !isEnabled() || overlay || (sortSheet && sortSheet->isVisible())
         || (moreSheet && moreSheet->isVisible()))

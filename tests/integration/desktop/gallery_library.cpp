@@ -343,7 +343,6 @@ void ScreenshotTests::library()
         if (reading) {
             press("libraryNoticeOk");
             view->setHostActions({
-                    { "Catalog", {}, "libraryMoreCatalog", [] {} },
                     { "Storyteller",
                       {},
                       "libraryMoreStoryteller",
@@ -378,6 +377,43 @@ void ScreenshotTests::library()
             QVERIFY(capture(fixture, name + "-storyteller"));
             press("libraryCatalogRow0");
             QVERIFY(capture(fixture, name + "-storyteller-book"));
+            press("libraryHostBack");
+            // A device without a Storyteller account signs in from the Library.
+            QFile qr(QFINDTESTDATA("storyteller-device-qr.svg"));
+            QVERIFY(qr.open(QIODevice::ReadOnly));
+            int cancelled = 0;
+            view->showHostPage(
+                    "Storyteller sign-in",
+                    { { "Server URL", "https://storyteller.example", "librarySignInField0", [] {} },
+                      { "Username", {}, "librarySignInField1", [] {} },
+                      { "Password", {}, "librarySignInField2", [] {} },
+                      { "Sign in", {}, "librarySignIn", [] {} },
+                      { "Storyteller QR sign-in…", {}, "librarySignInCode", [] {} } },
+                    [view] { view->closeHostPage(); });
+            QVERIFY(capture(fixture, name + "-storyteller-sign-in"));
+            // A short page puts the last rows on a second page, so show the code directly.
+            view->showDeviceLogin("https://storyteller.example/device", "ABCD-1234", qr.readAll(),
+                                  [&cancelled] { ++cancelled; });
+            const auto codeShown = [view] {
+                const auto dialogs = view->findChildren<QWidget *>("storytellerQrDialog");
+                return std::any_of(dialogs.begin(), dialogs.end(),
+                                   [](const QWidget *dialog) { return dialog->isVisible(); });
+            };
+            QVERIFY(codeShown());
+            QVERIFY(capture(fixture, name + "-storyteller-sign-in-code"));
+            // A notice that replaces the code is not a cancellation.
+            view->showNotice("Storyteller sign-in", "Storyteller sign-in was denied.");
+            QCOMPARE(cancelled, 0);
+            QVERIFY(!codeShown());
+            view->showHostPage("Storyteller sign-in", {}, [view] { view->closeHostPage(); });
+            view->showDeviceLogin("https://storyteller.example/device", "ABCD-1234", {},
+                                  [&cancelled] { ++cancelled; });
+            QVERIFY(codeShown());
+            for (auto *cancel : view->findChildren<QAbstractButton *>("storytellerQrCancel"))
+                if (cancel->isVisible())
+                    cancel->click();
+            QCOMPARE(cancelled, 1);
+            QVERIFY(!codeShown());
             press("libraryHostBack");
         }
     }

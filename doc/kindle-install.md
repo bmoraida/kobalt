@@ -43,7 +43,7 @@ The font picker also offers supported reading fonts installed by the Kindle firm
 
 On the first-generation Colorsoft, the Library and reader keep content 12 pixels above the bottom bezel.
 
-In the Library, **More** opens the book and folder pickers, OPDS catalogs and the sleep wallpaper folder. **Storyteller** uses the account from **Settings → Sync** and offers EPUB downloads. The default wallpaper folder is `kobalt-wallpapers/` at the top of USB storage. Choose another folder under **More → Sleep wallpapers**.
+In the Library, **More** opens the book and folder pickers, the Storyteller catalog and the sleep wallpaper folder. **Storyteller** offers EPUB downloads. It uses the account from **Settings → Sync**, and asks you to sign in when there is none. The default wallpaper folder is `kobalt-wallpapers/` at the top of USB storage. Choose another folder under **More → Sleep wallpapers**.
 
 When you lock the Kindle from Kobalt’s Library, the selected sleep design uses the most recently opened book that has not been marked unread. A private book stays anonymous. Designs that need a reading page use the cached cover when available. A cover-only design with no eligible cover uses the plain Kobalt sleep screen.
 
