@@ -55,7 +55,7 @@ Kobalt can look up headwords in DRM-free Mobipocket dictionaries installed under
 
 Exit Kobalt and wait for Kindle Home first. Back up the entire `kobalt` folder, especially `kobalt/data`, before an update. Copy the new package over the old runtime and preserve `kobalt/data`. If you launch from the Kindle Library, also update `documents/Kobalt.sh`. The ZIP contains no profile and should not replace it. Keep the ZIP and build manifest together so you can identify the installed version.
 
-On hard-float Kindle models with KPM, the personal package is also available as a `.kpkg`. Use KPM from Kindle Home after exiting the reader. The package hooks preserve the profile and refuse changes while the Kindle launcher holds its run directory.
+On Kindle models with KPM, hard-float or soft-float, the personal package is also available as a `.kpkg`. Use KPM from Kindle Home after exiting the reader. The package hooks preserve the profile and refuse changes while the Kindle launcher holds its run directory.
 
 To roll back, restore the previous runtime and its matching profile backup together. A newer profile is not guaranteed to work with an older build.
 
