@@ -389,10 +389,16 @@ int main(int argc, char **argv)
                             == "secret",
             "Saving the folder lost the password");
 
-    // A second download of the same book keeps the first file.
+    // A book already in the folder is not downloaded again.
+    require(browser.details(0).downloaded, "The saved book was not recognised");
     browser.select(0);
-    waitFor([&] { return files.size() == 2; }, "The second download did not finish");
-    require(files[1] == folder + "/Ann Author - First (2).epub", "A download replaced a file");
+    require(details.size() == 3 && details[2] == details[1] && files.size() == 1
+                    && !QFileInfo::exists(folder + "/Ann Author - First (2).epub"),
+            "The same book was downloaded twice");
+    browser.setFolder(folder);
+    require(listings.last().items[0].detail == details[1].mid(2)
+                    && listings.last().items[1].detail != details[1].mid(2),
+            "The listing did not mark the saved book");
 
     Client largeClient(QUrl(url), "admin", "secret", &network);
     Entry large;
@@ -416,8 +422,8 @@ int main(int argc, char **argv)
 
     // A failed download reports on its row and frees the next one.
     browser.select(1);
-    waitFor([&] { return details.size() == 6; }, "A failed download was not reported");
-    require(files.size() == 2, "A missing book was saved");
+    waitFor([&] { return details.size() == 5; }, "A failed download was not reported");
+    require(files.size() == 1, "A missing book was saved");
 
     // Another browser reads the saved account back.
     Browser second(accountPath, &network);

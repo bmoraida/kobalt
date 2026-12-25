@@ -46,6 +46,8 @@ struct Details
 {
     QString title, author, description;
     bool epub = false;
+    // The download folder already holds this book.
+    bool downloaded = false;
 };
 
 // Walks a catalog for the Library's catalog screen: it opens feeds, keeps the
@@ -66,7 +68,8 @@ public:
     void open();
     // Uses credentials owned by another service, such as Storyteller.
     void open(const QUrl &url, const QByteArray &authorization);
-    // Opens a section, or downloads a book.
+    // Opens a section, or downloads a book. A book whose file is already in
+    // the download folder is reported as downloaded and not fetched again.
     void select(int index);
     // The book at a row, and its cover, which arrives as coverLoaded.
     Details details(int index) const;
@@ -110,6 +113,7 @@ private:
     // Counts the feeds shown, so a download reports only on the rows it started from.
     int shown = 0, downloadShown = -1, downloadRow = -1;
     Listing listing(const QString &error = {}) const;
+    bool saved(const Entry &entry) const;
     void fetch(const QUrl &url);
     void download(int index);
     void save();

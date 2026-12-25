@@ -27,9 +27,9 @@ struct BookMetadata
 // The largest stored cover. The shelf view on a 300 ppi screen draws covers
 // about this tall, so larger thumbnails would only cost memory.
 inline constexpr QSize coverSize{ 240, 360 };
-// Raise this when readBookMetadata reads something new. Books read by an
-// older version are read again by the next scan.
-inline constexpr int metadataVersion = 1;
+// Raise this when readBookMetadata reads something new or accepts books it
+// refused before. Books read by an older version are read again by the next scan.
+inline constexpr int metadataVersion = 2;
 // The cover is scaled to fit maxCover; the shelf size unless a caller needs
 // more, as a sleep screen does.
 BookMetadata readBookMetadata(QIODevice &source, QSize maxCover = coverSize);

@@ -604,6 +604,18 @@ Reproduced in Blaze with integer checks enabled: an SVG with `width='0.4'` in an
 
 **Upstream:** the same divisions are present at `a459d926` by source inspection.
 
+### Adobe-obfuscated fonts fail when the identifier starts with `uuid:`
+
+**Summary:** an identifier written as `uuid:<uuid>`, without `urn:`, gives a wrong Adobe font key, so the embedded fonts do not load.
+
+`setAdobeManglingKey` removes a leading `urn:uuid:` and then builds the key from every hex digit left in the text. Some Calibre-made books write the identifier as `uuid:a10daabf-…`. Nothing is removed from it, and the `d` of `uuid:` counts as a hex digit, so the key starts half a byte early and every byte of it is wrong. The function still returns true because it collected 16 bytes. Blaze also removes a leading `uuid:`.
+
+Found in a real book whose eight fonts decode with the identifier's UUID. Not run in stock KOReader. Kobalt's regression is the `uuid:` case of `checkObfuscatedFonts` in [tests/unit/engine/reader.cpp](../../../tests/unit/engine/reader.cpp).
+
+**Code:** `setAdobeManglingKey` in [epubfmt.cpp](crengine/src/epubfmt.cpp).
+
+**Upstream:** the same code is present at `a459d926` by source inspection.
+
 ### Obfuscated fonts fail when the identifier contains whitespace
 
 **Summary:** the IDPF font obfuscation key keeps whitespace inside the unique identifier, so the embedded fonts do not load.

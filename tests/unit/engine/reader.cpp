@@ -1324,6 +1324,11 @@ static void checkObfuscatedFonts()
                      {},
                      adobeKey,
                      1024 },
+           FontCase{ adobeAlgorithm,
+                     "uuid:01234567-89ab-cdef-0123-456789abcdef",
+                     {},
+                     adobeKey,
+                     1024 },
            FontCase{
                    adobeAlgorithm, "test-identifier",
                    "<dc:identifier id='font-id'>urn:uuid:01234567-89ab-cdef-0123-456789abcdef</dc:identifier>",

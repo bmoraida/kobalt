@@ -905,6 +905,10 @@ public:
     bool setAdobeManglingKey(lString32 key) {
         if (key.startsWith("urn:uuid:"))
             key = key.substr(9);
+        // Blaze: Calibre also writes "uuid:" alone. Its "d" is a hex digit and
+        // would shift the whole key.
+        else if (key.startsWith("uuid:"))
+            key = key.substr(5);
         _adobeManglingKey.clear();
         _adobeManglingKey.reserve(16);
         lUInt8 b = 0;

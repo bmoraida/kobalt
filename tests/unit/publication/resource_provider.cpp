@@ -447,6 +447,12 @@ int main(int argc, char **argv)
     require(inspection.inspect(zip(obfuscatedFiles), &reason),
             "accept Adobe font metadata with a separate UUID");
     {
+        auto calibre = obfuscatedFiles;
+        calibre["book.opf"].replace("urn:uuid:01234567", "uuid:01234567");
+        require(inspection.inspect(zip(calibre), &reason),
+                "accept an Adobe font key written as uuid: without urn:");
+    }
+    {
         auto corrupted = zip(obfuscatedFiles);
         const int at = corrupted.indexOf(adobeFont);
         require(at >= 0, "locate obfuscated font payload");

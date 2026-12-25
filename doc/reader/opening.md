@@ -7,7 +7,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - Local files can have any filename or use a symlink; Nickel's EPUB MIME type and Kobalt's archive inspection determine whether they are supported. DRM-free Kobo purchases and downloaded Kobo Cloud EPUBs also open, including extensionless books stored by Nickel.
   - Embedded TrueType and OpenType fonts using IDPF or Adobe font obfuscation are supported. Kobalt skips embedded fonts larger than 16 MiB and uses the book's font fallback.
   - Kobalt checks obfuscated fonts with FreeType from smallest to largest, up to 64 MiB in total. It skips optional fonts declared as fonts in the EPUB manifest that exceed either limit. The book’s CSS still determines font preference.
-  - Adobe font obfuscation requires a UUID in the book's metadata. These font embedding methods are not DRM. Other resource encryption and unsupported font obfuscation still use Nickel. Book previews, PDFs and protected books use Nickel's reader.
+  - Adobe font obfuscation requires a UUID in the book's metadata, written bare or after `urn:uuid:` or `uuid:`. These font embedding methods are not DRM. Other resource encryption and unsupported font obfuscation still use Nickel. Book previews, PDFs and protected books use Nickel's reader.
 
 - When a spine item declares an unsupported format, Blaze follows its manifest fallback to an XHTML, SVG or DTBook chapter. WebP illustrations use the same deferred loading and image size limits as other raster images. Animated WebP shows its first composited frame. Embedded WOFF2 fonts are decoded by FreeType. Reconstructed fonts are limited to 16 MiB.
 

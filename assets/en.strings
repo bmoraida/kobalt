@@ -4,6 +4,7 @@
 "catalog.download" = "Download";
 "catalog.downloading" = "Downloading…";
 "catalog.downloaded" = "Downloaded";
+"catalog.unreadable" = "The book was downloaded, but Kobalt can't open it.";
 "storyteller.position_unavailable" = "The synced Storyteller position has no compatible EPUB reference.";
 "reader.book_beautifier" = "Book Normalization";
 

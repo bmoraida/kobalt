@@ -4,11 +4,13 @@
 #include "support/strings.h"
 #include <QUrlQuery>
 #include <QFile>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QCoreApplication>
 #include <QPointer>
+#include <QSet>
 #include <QRunnable>
 #include <QSaveFile>
 #include <QThreadPool>
@@ -179,6 +181,12 @@ void Browser::setAccount(const QUrl &url, const QString &username, const QString
     save();
 }
 
+bool Browser::saved(const Entry &entry) const
+{
+    return !current.folder.isEmpty()
+            && QFileInfo::exists(QDir(current.folder).filePath(fileName(entry)));
+}
+
 Listing Browser::listing(const QString &error) const
 {
     Listing result;
@@ -186,6 +194,12 @@ Listing Browser::listing(const QString &error) const
     result.folder = current.folder;
     result.error = error;
     result.more = nextPage.isValid();
+    // One folder listing covers every row.
+    QSet<QString> files;
+    if (!current.folder.isEmpty())
+        for (const auto &name :
+             QDir(current.folder).entryList({ QStringLiteral("*.epub") }, QDir::Files))
+            files.insert(name);
     for (const auto &entry : entries) {
         Item item;
         item.title = entry.title;
@@ -193,6 +207,8 @@ Listing Browser::listing(const QString &error) const
         item.detail = entry.acquisition ? entry.author : entry.summary;
         if (entry.acquisition && !epubLink(entry))
             item.detail = strings::get("catalog.no_epub");
+        else if (entry.acquisition && files.contains(fileName(entry)))
+            item.detail = strings::get("catalog.downloaded");
         result.items.append(item);
     }
     return result;
@@ -309,6 +325,10 @@ void Browser::select(int index)
     }
     if (!epubLink(entry) || downloading >= 0)
         return;
+    if (saved(entry)) {
+        emit itemChanged(index, strings::get("catalog.downloaded"));
+        return;
+    }
     if (current.folder.isEmpty() || !QFileInfo(current.folder).isDir()) {
         waiting = index;
         emit folderNeeded();
@@ -322,7 +342,7 @@ Details Browser::details(int index) const
     if (index < 0 || index >= entries.size() || !entries[index].acquisition)
         return {};
     const auto &entry = entries[index];
-    return { entry.title, entry.author, entry.summary, epubLink(entry) != nullptr };
+    return { entry.title, entry.author, entry.summary, epubLink(entry) != nullptr, saved(entry) };
 }
 
 void Browser::loadCover(int index)

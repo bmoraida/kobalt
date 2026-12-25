@@ -86,8 +86,14 @@ LibraryTools::LibraryTools(standalone::StartScreen &screen, library::Store &stor
     });
     connect(&browser, &opds::Browser::folderNeeded, this,
             [this] { pick(Picker::Download, this->storageRoot); });
-    connect(&browser, &opds::Browser::downloaded, this,
-            [this](const QString &path) { this->store.importBook(path); });
+    connect(&browser, &opds::Browser::downloaded, this, [this](const QString &path) {
+        // A book the Library cannot read stays out of it, so say so.
+        this->store.importBook(path, [guard = QPointer<LibraryTools>(this)](bool added) {
+            if (guard && !added)
+                guard->screen.library()->showNotice(strings::get("catalog.storyteller"),
+                                                    strings::get("catalog.unreadable"));
+        });
+    });
     connect(&browser, &opds::Browser::saveFailed, this, [this](const QString &message) {
         this->screen.library()->showNotice(strings::get("catalog.storyteller"), message);
     });
@@ -201,7 +207,7 @@ void LibraryTools::presentBook(bool keepPage)
                      status == details.author ? QString() : status,
                      "libraryCatalogDownload",
                      {} };
-    if (details.epub)
+    if (details.epub && !details.downloaded)
         download.run = [this, index = shownBook] { browser.select(index); };
     screen.library()->showHostBook(
             listing.title.isEmpty() ? strings::get("catalog.storyteller") : listing.title,
