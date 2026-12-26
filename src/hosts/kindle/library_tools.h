@@ -42,6 +42,7 @@ private:
     void pick(Picker purpose, QString path);
     void leavePage();
     void openFile(const QString &path);
+    void readDownloaded(const QString &path);
     void deleteFile(const QString &key);
 
     standalone::StartScreen &screen;

@@ -161,23 +161,26 @@ void Client::fetch(const QUrl &url)
     });
 }
 
-void Client::fetchImage(const QUrl &url)
+bool Client::fetchImage(const QUrl &url)
 {
     if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty()
         || (url.scheme() != "http" && url.scheme() != "https"))
-        return;
+        return false;
     const auto id = generation;
     auto *reply = network->get(request(url));
     limitReply(reply, maxFeedBytes);
     reply->setParent(this);
     connect(reply, &QNetworkReply::finished, this, [this, reply, id] {
         reply->deleteLater();
-        if (id != generation || reply->error() != QNetworkReply::NoError)
+        if (id != generation)
             return;
-        const auto image = decodeCover(reply->readAll());
+        const auto image =
+                reply->error() == QNetworkReply::NoError ? decodeCover(reply->readAll()) : QImage();
         if (!image.isNull())
             emit imageLoaded(image);
+        emit imageFinished();
     });
+    return true;
 }
 
 void Client::download(const Entry &entry, const QString &folder)

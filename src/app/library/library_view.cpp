@@ -505,8 +505,72 @@ void LibraryView::showHostBook(const QString &heading, const HostBook &book,
     setDark(dark);
 }
 
+void LibraryView::showHostGrid(const QString &title, const QVector<HostAction> &actions,
+                               const HostGrid &grid, std::function<void()> back, bool keepPage)
+{
+    closeOverlay();
+    if (!hostPage)
+        hostPage = new HostPage(this);
+    hostPage->setGeometry(rect());
+    hostPage->presentGrid(title, actions, grid, index.settings.coverSize, std::move(back),
+                          keepPage);
+    hostPage->show();
+    hostPage->raise();
+    setDark(dark);
+}
+
+void LibraryView::setHostCover(int index, const QImage &cover)
+{
+    if (hostPage)
+        hostPage->setGridCover(index, cover);
+}
+
+QImage LibraryView::hostCover(int index) const
+{
+    return hostPage ? hostPage->gridCover(index) : QImage();
+}
+
+void LibraryView::showBookAbout(const QString &key)
+{
+    const auto found = index.books.constFind(key);
+    if (found == index.books.constEnd() || !describeBook)
+        return;
+    const auto request = ++aboutRequest;
+    describeBook(key, [guard = QPointer<LibraryView>(this), key, request](const QString &text) {
+        if (!guard || request != guard->aboutRequest)
+            return;
+        const auto found = guard->index.books.constFind(key);
+        if (found == guard->index.books.constEnd())
+            return;
+        const auto &book = found.value();
+        HostAction open{ strings::get(book.status() == Status::New ? "library.start_reading"
+                                                                   : "library.continue_reading"),
+                         {},
+                         "libraryBookAboutOpen",
+                         [guard, key] {
+                             if (!guard)
+                                 return;
+                             guard->closeHostPage();
+                             if (guard->openBook)
+                                 guard->openBook(key);
+                         } };
+        guard->showHostBook(
+                strings::get("library.about_book"),
+                { book.displayTitle(), book.author,
+                  text.isEmpty() ? strings::get("library.no_description") : text,
+                  book.cover.isEmpty() ? QImage() : QImage(guard->coverPath(book.cover)) },
+                open,
+                [guard] {
+                    if (guard)
+                        guard->closeHostPage();
+                },
+                false);
+    });
+}
+
 void LibraryView::closeHostPage()
 {
+    ++aboutRequest;
     if (hostPage)
         hostPage->hide();
 }
@@ -519,6 +583,8 @@ void LibraryView::addHostToggles(std::function<void(bool)> darkChanged,
     hostDark->setAccessibleName(strings::get("library.dark_mode"));
     hostDark->setCheckable(true);
     hostDark->setChecked(dark);
+    // Divided from its neighbours as Search and More are.
+    hostDark->setRule(Qt::LeftEdge);
     connect(hostDark, &QPushButton::clicked, this, std::move(darkChanged));
     hostWifi = new ui::WifiIndicator(this);
     hostWifi->setObjectName("libraryWifi");
@@ -690,8 +756,10 @@ void LibraryView::arrange(bool showPager)
     if (hostWifi) {
         const bool shown = !searching && features::enabled(savedPreferences, features::WifiSwitch);
         hostWifi->setVisible(shown);
+        wifiLeft = -1;
         if (shown) {
             x -= chrome::cellWidth;
+            wifiLeft = x;
             hostWifi->move(x + (chrome::cellWidth - hostWifi->width()) / 2,
                            (bar - hostWifi->height()) / 2);
         }
@@ -766,6 +834,10 @@ void LibraryView::paintEvent(QPaintEvent *event)
     if (searching)
         return;
     const int bar = chrome::actionHeight - chrome::heavyRule;
+    // The Wi-Fi indicator is not a cell button, so its divider is drawn here.
+    if (hostWifi && hostDark && hostWifi->isVisible() && wifiLeft >= 0)
+        ui::paintEdges(painter, QRect(wifiLeft, 0, chrome::cellWidth, bar), ui::Edges(Qt::LeftEdge),
+                       hostDark->palette().color(QPalette::Mid));
     const int left = chrome::inset;
     // Search and More take the right of the header.
     const int right = width()
@@ -828,6 +900,10 @@ void LibraryView::showBookMenu(const QString &key)
         items.append(ui::actionItem(strings::get("library.delete_book"), "libraryBookMenuDelete",
                                     ui::ControlIcon::Trash,
                                     [this, key] { confirmRemove(key, true); }));
+    // Last, so the other entries keep their places on a short screen.
+    if (describeBook)
+        items.append(ui::actionItem(strings::get("library.about_book"), "libraryBookMenuAbout",
+                                    ui::ControlIcon::About, [this, key] { showBookAbout(key); }));
     showMenu(new ui::ActionMenu(this, header, items), "libraryBookMenu");
 }
 

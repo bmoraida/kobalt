@@ -288,6 +288,8 @@
 "library.folders_description" = "Removing a folder removes its books from your library without deleting the files or your reading progress.";
 "library.continue_reading" = "Continue reading";
 "library.start_reading" = "Start reading";
+"library.about_book" = "About this book";
+"library.no_description" = "This book doesn't have a description.";
 "library.mark_finished" = "Mark as finished";
 "library.mark_unread" = "Mark as unread";
 "library.remove_book" = "Remove from library";

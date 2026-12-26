@@ -1,4 +1,6 @@
 #include "library_host_page.h"
+#include "book_pages.h"
+#include "library/book_metadata.h"
 #include "support/strings.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/paging.h"
@@ -148,7 +150,73 @@ void HostPage::present(const QString &heading, const QVector<LibraryView::HostAc
     if (!keepPage || showingBook)
         page = 0;
     showingBook = false;
+    showingGrid = false;
     arrange();
+}
+
+Book HostPage::gridBook(int index) const
+{
+    Book book;
+    book.key = QString::number(index);
+    book.title = gridData.books.value(index).title;
+    book.author = gridData.books.value(index).author;
+    book.cover = QStringLiteral("host:%1:%2").arg(gridListing).arg(index);
+    return book;
+}
+
+void HostPage::presentGrid(const QString &heading, const QVector<LibraryView::HostAction> &actions,
+                           const LibraryView::HostGrid &books, CoverSize size,
+                           std::function<void()> onBack, bool keepPage)
+{
+    const bool keep = keepPage && showingGrid;
+    present(heading, actions, std::move(onBack), false);
+    if (!grid) {
+        // These covers arrive from the host, so no cover file is ever read.
+        grid = new BookPages([](const QString &) { return QString(); }, this);
+        grid->setObjectName("libraryHostGrid");
+        const auto open = [this](const QString &key) {
+            const auto action = gridData.open;
+            if (action)
+                action(key.toInt());
+        };
+        grid->openRequested = open;
+        grid->holdRequested = open;
+        grid->turnRequested = [this](int direction) { pageButton(direction); };
+    }
+    if (!keep) {
+        ++gridListing;
+        grid->clearCovers();
+        coversAsked.clear();
+    }
+    gridData = books;
+    QVector<Book> list;
+    list.reserve(gridData.books.size());
+    for (int i = 0; i < gridData.books.size(); ++i)
+        list.append(gridBook(i));
+    grid->showBooks(list, size, keep);
+    showingGrid = true;
+    arrange();
+}
+
+void HostPage::setGridCover(int index, const QImage &cover)
+{
+    if (!grid || !showingGrid || index < 0 || index >= gridData.books.size() || cover.isNull())
+        return;
+    // The Library's own thumbnails have this size, which bounds the cache.
+    grid->cacheCover(
+            gridBook(index),
+            cover.width() > coverSize.width() || cover.height() > coverSize.height()
+                    ? cover.scaled(coverSize, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                    : cover);
+    if (grid->visibleKeys().contains(QString::number(index)))
+        grid->update();
+}
+
+QImage HostPage::gridCover(int index) const
+{
+    return grid && index >= 0 && index < gridData.books.size()
+            ? grid->cachedCover(gridBook(index), false)
+            : QImage();
 }
 
 void HostPage::presentBook(const QString &heading, const LibraryView::HostBook &book,
@@ -175,6 +243,13 @@ void HostPage::goBack()
 
 void HostPage::pageButton(int direction)
 {
+    if (showingGrid) {
+        if (pager->isHidden())
+            return;
+        grid->setPage(pager->turnTarget(direction));
+        arrange();
+        return;
+    }
     page = pager->turnTarget(direction);
     arrange();
 }
@@ -200,6 +275,12 @@ void HostPage::arrange()
                        qMax(1, width() - chrome::cellWidth - 2 * chrome::inset), bar);
     sheet->setVisible(showingBook);
     viewport->setVisible(true);
+    if (grid)
+        grid->setVisible(showingGrid);
+    if (showingGrid) {
+        arrangeGrid();
+        return;
+    }
     if (showingBook) {
         arrangeBook();
         return;
@@ -246,5 +327,53 @@ void HostPage::arrangeBook()
     pager->setGeometry(0, height() - chrome::actionHeight, width(), chrome::actionHeight);
     pager->setPage(page, pages, {}, true);
     pager->setVisible(paging);
+}
+
+void HostPage::arrangeGrid()
+{
+    const int rowHeight = ui::metrics::list::twoLines;
+    const int rowsHeight = int(rows.size()) * rowHeight;
+    viewport->setGeometry(0, chrome::actionHeight, width(), qMax(1, rowsHeight));
+    viewport->setVisible(!rows.isEmpty());
+    for (int i = 0; i < rows.size(); ++i) {
+        rows[i]->setGeometry(0, i * rowHeight, width(), rowHeight);
+        rows[i]->show();
+    }
+    const int top = chrome::actionHeight + rowsHeight;
+    const int body = qMax(1, height() - top);
+    grid->setGeometry(0, top, width(), body);
+    grid->invalidateLayout();
+    int pages = grid->pageCount();
+    const bool paging = pages > 1;
+    if (paging) {
+        grid->setGeometry(0, top, width(), qMax(1, body - int(chrome::actionHeight)));
+        grid->invalidateLayout();
+        pages = grid->pageCount();
+    }
+    pager->setGeometry(0, height() - chrome::actionHeight, width(), chrome::actionHeight);
+    pager->setPage(grid->currentPage(), pages, {}, true);
+    pager->setVisible(paging);
+    grid->update();
+    // Ask once for each page of each listing. A cover that fails stays plain.
+    const auto asked = QStringLiteral("%1:%2:%3:%4x%5")
+                               .arg(gridListing)
+                               .arg(grid->currentPage())
+                               .arg(gridData.books.size())
+                               .arg(width())
+                               .arg(height());
+    if (asked == coversAsked)
+        return;
+    coversAsked = asked;
+    QVector<int> missing;
+    for (const auto &key : grid->visibleKeys())
+        if (grid->cachedCover(gridBook(key.toInt()), false).isNull())
+            missing.append(key.toInt());
+    const auto wanted = gridData.coversWanted;
+    const auto last = gridData.lastPageShown;
+    const bool atEnd = grid->currentPage() >= pages - 1;
+    if (!missing.isEmpty() && wanted)
+        wanted(missing);
+    if (atEnd && last)
+        last();
 }
 } // namespace kobalt::library

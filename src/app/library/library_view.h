@@ -72,6 +72,9 @@ public:
     // the book is not in the Library.
     QString bookFor(const SavedWord &word) const;
     std::function<void(const QString &key, Book::Mark mark)> markBook;
+    // Reads a book's description for its About page. Without it the book
+    // menu has no About entry.
+    std::function<void(const QString &key, std::function<void(const QString &)> done)> describeBook;
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updatePreference;
     std::function<void()> addFolder, openFile, rescan, exitApp, openPocketBookIntegration;
@@ -103,6 +106,24 @@ public:
 
     void showHostBook(const QString &heading, const HostBook &book, const HostAction &action,
                       std::function<void()> back, bool keepPage);
+
+    // A host's books as a grid of covers below the page's rows, drawn like
+    // the Library's own grid.
+    struct HostGrid
+    {
+        // Each book's title and author. Covers arrive through setHostCover.
+        QVector<HostBook> books;
+        std::function<void(int index)> open;
+        // The books on the page shown that have no cover yet.
+        std::function<void(const QVector<int> &indexes)> coversWanted;
+        // The grid's last page is on screen, so a host can fetch more books.
+        std::function<void()> lastPageShown;
+    };
+
+    void showHostGrid(const QString &title, const QVector<HostAction> &actions,
+                      const HostGrid &grid, std::function<void()> back, bool keepPage);
+    void setHostCover(int index, const QImage &cover);
+    QImage hostCover(int index) const;
     void editHostText(const QString &title, const QString &value, bool secret,
                       std::function<void(QString)> submit);
     // The code a host shows while a server waits for approval from another
@@ -155,6 +176,11 @@ private:
     ui::ModalOverlay *overlay = nullptr;
     QTimer *throttle;
     bool scanning = false, searching = false, dark = false;
+    // Counts About pages asked for, so a late description is not shown.
+    quint64 aboutRequest = 0;
+    // The left edge of the Wi-Fi cell, which draws its own divider.
+    int wifiLeft = -1;
+    void showBookAbout(const QString &key);
     int found = 0;
     void arrange(bool showPager);
     void rebuild(bool keepPage = true);

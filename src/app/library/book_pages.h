@@ -18,6 +18,13 @@ class BookPages final : public QWidget, public ui::WidgetTraits
 public:
     BookPages(std::function<QString(const QString &)> coverPath, QWidget *parent);
     void rebuild(const Index &index, const QString &text, bool keepPage);
+    // Shows a host's books as a cover grid, in the order given. Their covers
+    // come from cacheCover.
+    void showBooks(const QVector<Book> &list, CoverSize size, bool keepPage);
+    // The keys of the books on the current page.
+    QStringList visibleKeys();
+
+    void clearCovers() { covers.clear(); }
 
     void invalidateLayout() { dirty = true; }
 

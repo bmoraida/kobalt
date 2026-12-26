@@ -242,6 +242,9 @@ void ScreenshotTests::library()
         QTRY_VERIFY_WITH_TIMEOUT(!view->isScanning(), 10000);
         // The library opens as a cover grid.
         QVERIFY(capture(fixture, name + (reading ? "-grid" : "-grid-new")));
+        // The book menus below are captured without About this book, which
+        // gets its own capture. One more row does not fit a phone in landscape.
+        const auto describe = std::exchange(view->describeBook, {});
         const auto press = [view](const char *control) {
             auto *button = view->findChild<QAbstractButton *>(control);
             QTRY_VERIFY2(button && button->isVisible() && button->isEnabled(), control);
@@ -415,6 +418,61 @@ void ScreenshotTests::library()
             QCOMPARE(cancelled, 1);
             QVERIFY(!codeShown());
             press("libraryHostBack");
+            // A feed of books is a grid of covers, which asks for the covers it shows.
+            QVector<int> wanted;
+            int opened = -1;
+            kobalt::library::LibraryView::HostGrid grid;
+            for (int i = 0; i < 7; ++i)
+                grid.books.append({ QStringLiteral("Book %1").arg(i + 1), "Ann Author", {}, {} });
+            grid.open = [&opened](int index) { opened = index; };
+            grid.coversWanted = [&wanted](const QVector<int> &indexes) { wanted = indexes; };
+            view->showHostGrid(
+                    "Storyteller",
+                    { { "Download folder", "Books", "libraryCatalogFolder", [] {} } }, grid,
+                    [view] { view->closeHostPage(); }, false);
+            QVERIFY(!wanted.isEmpty() && wanted.first() == 0);
+            QImage thumbnail(400, 600, QImage::Format_RGB32);
+            thumbnail.fill(Qt::darkGray);
+            view->setHostCover(0, thumbnail);
+            QVERIFY(!view->hostCover(0).isNull() && view->hostCover(wanted.last()).isNull());
+            QVERIFY(capture(fixture, name + "-storyteller-grid"));
+            auto *covers = view->findChild<QWidget *>("libraryHostGrid");
+            QVERIFY(covers && covers->isVisible());
+            // Rows are spread over the page, so look for the first one.
+            for (int y = covers->height() / 16; y < covers->height() && opened < 0;
+                 y += covers->height() / 16)
+                QTest::mouseClick(covers, Qt::LeftButton, {}, QPoint(covers->width() / 6, y));
+            QVERIFY(opened >= 0);
+            press("libraryHostBack");
+            // The book menu opens a page with the book's description.
+            QString asked;
+            std::function<void(const QString &)> answer;
+            view->describeBook = [&](const QString &key,
+                                     std::function<void(const QString &)> done) {
+                asked = key;
+                answer = std::move(done);
+            };
+            // The first book's place depends on the view and the screen, so look for it.
+            auto *shelf = view->findChild<QWidget *>("libraryPages");
+            QVERIFY(shelf);
+            const auto menuShown = [view] {
+                auto *menu = view->findChild<QWidget *>("libraryBookMenu");
+                return menu && menu->isVisible();
+            };
+            for (int y = shelf->height() / 16; y < shelf->height() && !menuShown();
+                 y += shelf->height() / 16) {
+                const QPoint point(shelf->width() / 6, y);
+                QContextMenuEvent menu(QContextMenuEvent::Mouse, point, shelf->mapToGlobal(point));
+                QApplication::sendEvent(shelf, &menu);
+            }
+            QVERIFY(menuShown());
+            press("libraryBookMenuAbout");
+            QVERIFY(!asked.isEmpty() && answer);
+            answer("<p>" + QString("A book about type. ").repeated(20) + "</p>");
+            QVERIFY(view->findChild<QAbstractButton *>("libraryBookAboutOpen"));
+            QVERIFY(capture(fixture, name + "-book-about"));
+            press("libraryHostBack");
+            view->describeBook = describe;
         }
     }
 }

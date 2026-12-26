@@ -78,6 +78,7 @@ LibraryTools::LibraryTools(standalone::StartScreen &screen, library::Store &stor
             presentCatalog(true);
     });
     connect(&browser, &opds::Browser::coverLoaded, this, [this](int index, const QImage &cover) {
+        this->screen.library()->setHostCover(index, cover);
         if (index != shownBook)
             return;
         shownCover = cover;
@@ -194,7 +195,8 @@ void LibraryTools::openCatalog()
 void LibraryTools::openBook(int index)
 {
     shownBook = index;
-    shownCover = {};
+    // The grid's thumbnail stands in until the cover arrives.
+    shownCover = screen.library()->hostCover(index);
     presentBook(false);
     browser.loadCover(index);
 }
@@ -207,7 +209,12 @@ void LibraryTools::presentBook(bool keepPage)
                      status == details.author ? QString() : status,
                      "libraryCatalogDownload",
                      {} };
-    if (details.epub && !details.downloaded)
+    if (details.downloaded) {
+        // Reading starts from here, without the way back through the catalog.
+        download.title = strings::get("library.start_reading");
+        download.name = "libraryCatalogRead";
+        download.run = [this, path = details.file] { readDownloaded(path); };
+    } else if (details.epub)
         download.run = [this, index = shownBook] { browser.select(index); };
     screen.library()->showHostBook(
             listing.title.isEmpty() ? strings::get("catalog.storyteller") : listing.title,
@@ -241,6 +248,25 @@ void LibraryTools::presentCatalog(bool keepPage)
                 : listing.error.isEmpty()  ? strings::get("catalog.empty")
                                            : listing.error;
         actions.append(Action{ status, {}, "libraryCatalogStatus", {} });
+    }
+    const auto back = [this] {
+        if (!browser.back())
+            leavePage();
+    };
+    // A feed of books only is shown as covers, like the Library's grid.
+    bool books = !loadingCatalog && listing.error.isEmpty() && !listing.items.isEmpty();
+    for (const auto &item : listing.items)
+        books = books && item.book;
+    if (books) {
+        library::LibraryView::HostGrid grid;
+        for (const auto &item : listing.items)
+            grid.books.append({ item.title, item.author, {}, {} });
+        grid.open = [this](int index) { openBook(index); };
+        grid.coversWanted = [this](const QVector<int> &indexes) { browser.loadCovers(indexes); };
+        if (listing.more)
+            grid.lastPageShown = [this] { browser.more(); };
+        screen.library()->showHostGrid(heading, actions, grid, back, keepPage);
+        return;
     }
     if (!loadingCatalog) {
         for (int i = 0; i < listing.items.size(); ++i) {
@@ -447,6 +473,22 @@ void LibraryTools::leavePage()
     catalogVisible = false;
     browser.close();
     screen.library()->closeHostPage();
+}
+
+void LibraryTools::readDownloaded(const QString &path)
+{
+    const auto request = ++pickerRequest;
+    store.importBook(path, [guard = QPointer<LibraryTools>(this), path, request](bool added) {
+        if (!guard || request != guard->pickerRequest)
+            return;
+        if (!added) {
+            guard->screen.library()->showNotice(strings::get("catalog.storyteller"),
+                                                strings::get("catalog.unreadable"));
+            return;
+        }
+        guard->leavePage();
+        emit guard->screen.bookRequested(path);
+    });
 }
 
 void LibraryTools::openFile(const QString &path)

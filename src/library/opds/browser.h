@@ -30,6 +30,8 @@ bool readAccount(const QString &path, Account *account);
 struct Item
 {
     QString title, detail;
+    // A book's author, which `detail` gives up for a status such as Downloaded.
+    QString author;
     bool book = false;
 };
 
@@ -46,8 +48,9 @@ struct Details
 {
     QString title, author, description;
     bool epub = false;
-    // The download folder already holds this book.
+    // The download folder already holds this book, as `file`.
     bool downloaded = false;
+    QString file;
 };
 
 // Walks a catalog for the Library's catalog screen: it opens feeds, keeps the
@@ -73,7 +76,10 @@ public:
     void select(int index);
     // The book at a row, and its cover, which arrives as coverLoaded.
     Details details(int index) const;
+    // Covers are fetched one at a time. This one goes to the front of the line.
     void loadCover(int index);
+    // Replaces the line with these rows, for a page of covers.
+    void loadCovers(const QVector<int> &indexes);
     // Returns to the previous feed. False at the first feed.
     bool back();
     // Loads the feed's next page and appends it.
@@ -114,6 +120,11 @@ private:
     int shown = 0, downloadShown = -1, downloadRow = -1;
     Listing listing(const QString &error = {}) const;
     bool saved(const Entry &entry) const;
+    // Rows waiting for their cover, the row being fetched and the feed it belongs to.
+    QVector<int> coverQueue;
+    int coverLoading = -1, coverShown = -1;
+    void nextCover();
+    void dropCovers();
     void fetch(const QUrl &url);
     void download(int index);
     void save();

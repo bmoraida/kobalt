@@ -8,6 +8,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QPointer>
+#include <QRunnable>
+#include <QThreadPool>
 
 namespace kobalt::library {
 namespace {
@@ -21,7 +23,8 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
     : QObject(parent),
       directory(directory),
       coverDirectory(directory + "/library-covers"),
-      scanner(std::move(source), coverDirectory),
+      source(std::move(source)),
+      scanner(this->source, coverDirectory),
       saving(this)
 {
     ready = data.loadDatabase(directory);
@@ -145,6 +148,46 @@ void Store::scan()
 void Store::addFolder(const Folder &folder)
 {
     addFolders({ folder });
+}
+
+namespace {
+class DescriptionReader final : public QRunnable
+{
+public:
+    std::shared_ptr<Source> source;
+    Entry entry;
+    QPointer<Store> owner;
+    std::function<void(const QString &)> done;
+
+    void run() override
+    {
+        QString text;
+        if (auto device = source->open(entry))
+            // The cover is not wanted here, so it is decoded as small as it goes.
+            text = readBookMetadata(*device, QSize(16, 24)).description;
+        const auto guard = owner;
+        const auto call = done;
+        if (!guard)
+            return;
+        qt::invoke(guard.data(), [guard, call, text] {
+            if (guard)
+                call(text);
+        });
+    }
+};
+} // namespace
+
+void Store::readDescription(const QString &key, std::function<void(const QString &)> done)
+{
+    const auto book = data.books.constFind(key);
+    if (book == data.books.constEnd() || !done)
+        return;
+    auto *reader = new DescriptionReader;
+    reader->source = source;
+    reader->entry = { book->key, book->folder, book->name, book->size, book->modified };
+    reader->owner = this;
+    reader->done = std::move(done);
+    QThreadPool::globalInstance()->start(reader);
 }
 
 void Store::importBook(const QString &path, std::function<void(bool)> done)

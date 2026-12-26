@@ -20,6 +20,8 @@ struct BookMetadata
     // book's place in it; 0 when the book does not say.
     QString series;
     double seriesIndex = 0;
+    // The publisher's description, which may hold markup. Empty when the book has none.
+    QString description;
     // Scaled to fit coverSize; null when the book has no usable cover.
     QImage cover;
 };

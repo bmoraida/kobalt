@@ -204,6 +204,7 @@ Listing Browser::listing(const QString &error) const
         Item item;
         item.title = entry.title;
         item.book = entry.acquisition;
+        item.author = entry.acquisition ? entry.author : QString();
         item.detail = entry.acquisition ? entry.author : entry.summary;
         if (entry.acquisition && !epubLink(entry))
             item.detail = strings::get("catalog.no_epub");
@@ -238,6 +239,14 @@ void Browser::open(const QUrl &url, const QByteArray &authorization)
     delete covers;
     covers = new Client(url, {}, {}, network, this);
     covers->setAuthorization(authorization);
+    connect(covers, &Client::imageLoaded, this, [this](const QImage &image) {
+        if (coverShown == shown && coverLoading >= 0)
+            emit coverLoaded(coverLoading, image);
+    });
+    connect(covers, &Client::imageFinished, this, [this] {
+        coverLoading = -1;
+        nextCover();
+    });
     storyteller = authorization.startsWith("Bearer ");
     // A running download finishes with the client that started it.
     if (downloading < 0) {
@@ -271,6 +280,7 @@ void Browser::open(const QUrl &url, const QByteArray &authorization)
                 appending = false;
                 if (!appended) {
                     entries.clear();
+                    dropCovers();
                     ++shown;
                 }
                 for (auto entry : feed.entries) {
@@ -294,6 +304,7 @@ void Browser::open(const QUrl &url, const QByteArray &authorization)
         }
         entries.clear();
         nextPage.clear();
+        dropCovers();
         ++shown;
         emit listed(listing(message), false);
     });
@@ -342,33 +353,63 @@ Details Browser::details(int index) const
     if (index < 0 || index >= entries.size() || !entries[index].acquisition)
         return {};
     const auto &entry = entries[index];
-    return { entry.title, entry.author, entry.summary, epubLink(entry) != nullptr, saved(entry) };
+    const bool kept = saved(entry);
+    return { entry.title,   entry.author,
+             entry.summary, epubLink(entry) != nullptr,
+             kept,          kept ? QDir(current.folder).filePath(fileName(entry)) : QString() };
 }
 
 void Browser::loadCover(int index)
 {
     if (!covers || index < 0 || index >= entries.size())
         return;
-    covers->cancel();
-    disconnect(covers, &Client::imageLoaded, this, nullptr);
-    const auto *link = coverLink(entries[index]);
-    if (!link)
+    coverQueue.removeAll(index);
+    coverQueue.prepend(index);
+    nextCover();
+}
+
+void Browser::loadCovers(const QVector<int> &indexes)
+{
+    coverQueue = indexes;
+    nextCover();
+}
+
+void Browser::nextCover()
+{
+    if (!covers || coverLoading >= 0)
         return;
-    auto url = link->href;
-    QUrlQuery query(url);
-    if (storyteller && query.hasQueryItem(QStringLiteral("w"))
-        && query.hasQueryItem(QStringLiteral("h"))) {
-        query.removeQueryItem(QStringLiteral("w"));
-        query.removeQueryItem(QStringLiteral("h"));
-        query.addQueryItem(QStringLiteral("w"), QStringLiteral("400"));
-        query.addQueryItem(QStringLiteral("h"), QStringLiteral("600"));
-        url.setQuery(query);
+    while (!coverQueue.isEmpty()) {
+        const int index = coverQueue.takeFirst();
+        if (index < 0 || index >= entries.size())
+            continue;
+        const auto *link = coverLink(entries[index]);
+        if (!link)
+            continue;
+        auto url = link->href;
+        QUrlQuery query(url);
+        if (storyteller && query.hasQueryItem(QStringLiteral("w"))
+            && query.hasQueryItem(QStringLiteral("h"))) {
+            query.removeQueryItem(QStringLiteral("w"));
+            query.removeQueryItem(QStringLiteral("h"));
+            query.addQueryItem(QStringLiteral("w"), QStringLiteral("400"));
+            query.addQueryItem(QStringLiteral("h"), QStringLiteral("600"));
+            url.setQuery(query);
+        }
+        if (!covers->fetchImage(url))
+            continue;
+        coverLoading = index;
+        coverShown = shown;
+        return;
     }
-    connect(covers, &Client::imageLoaded, this, [this, index, at = shown](const QImage &image) {
-        if (at == shown)
-            emit coverLoaded(index, image);
-    });
-    covers->fetchImage(url);
+}
+
+void Browser::dropCovers()
+{
+    // The rows change, so a cover still on its way belongs to none of them.
+    coverQueue.clear();
+    if (covers)
+        covers->cancel();
+    coverLoading = -1;
 }
 
 void Browser::download(int index)
@@ -401,8 +442,7 @@ void Browser::close()
 {
     if (feeds)
         feeds->cancel();
-    if (covers)
-        covers->cancel();
+    dropCovers();
     appending = false;
     waiting = -1;
     ++shown;

@@ -46,6 +46,9 @@ public:
     void setOpened(const QString &key);
     void setProgress(const QString &key, int percent, bool finished);
     void setSettings(const Settings &settings);
+    // Reads a book's description from its file on a worker thread. `done`
+    // runs on this object's thread, with an empty text when there is none.
+    void readDescription(const QString &key, std::function<void(const QString &)> done);
     void save();
     std::function<void()> changed;
     // Share a new book's decoded shelf thumbnail before the host opens it.
@@ -54,6 +57,7 @@ public:
 private:
     QString directory, coverDirectory;
     Index data;
+    std::shared_ptr<Source> source;
     QSet<QString> editedBooks, removedFolders;
     QHash<QString, quint64> obsoleteCovers;
     // A replacement write includes every edit since the last successful commit.

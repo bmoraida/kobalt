@@ -43,7 +43,7 @@ QString clean(QString text)
 
 struct Package
 {
-    QString title, author, coverHref, series;
+    QString title, author, coverHref, series, description;
     double seriesIndex = 0;
 };
 
@@ -83,6 +83,14 @@ Package readPackage(const QByteArray &bytes)
             const auto text = clean(xml.readElementText(QXmlStreamReader::IncludeChildElements));
             if (!text.isEmpty())
                 result.author = result.author.isEmpty() ? text : result.author + ", " + text;
+        } else if (name == "description"
+                   && xml.namespaceUri() == QStringLiteral("http://purl.org/dc/elements/1.1/")) {
+            // Kept whole, apart from a size limit: the page that shows it lays it out.
+            const auto text = xml.readElementText(QXmlStreamReader::IncludeChildElements)
+                                      .trimmed()
+                                      .left(16384);
+            if (result.description.isEmpty())
+                result.description = text;
         } else if (name == "meta" && attributes.value("name") == QStringLiteral("cover")) {
             coverId = attributes.value("content").toString();
         } else if (name == "meta" && attributes.value("name") == QStringLiteral("calibre:series")) {
@@ -183,6 +191,7 @@ BookMetadata readBookMetadata(QIODevice &source, const Publication &publication,
     metadata.author = parsed.author;
     metadata.series = parsed.series;
     metadata.seriesIndex = parsed.seriesIndex;
+    metadata.description = parsed.description;
     const auto cover = resolve(package, parsed.coverHref);
     if (!cover.isEmpty())
         metadata.cover = decodeCover(member(source, publication, cover, imageLimit), maxCover);

@@ -79,6 +79,9 @@ void StartScreen::buildLibrary()
         else
             store.setMark(key, mark);
     };
+    view->describeBook = [this](const QString &key, std::function<void(const QString &)> done) {
+        store.readDescription(key, std::move(done));
+    };
     view->settingsChanged = [this](const library::Settings &settings) {
         store.setSettings(settings);
     };

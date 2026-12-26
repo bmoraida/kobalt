@@ -122,6 +122,26 @@ void BookPages::rebuild(const Index &index, const QString &text, bool keepPage)
                                                             : strings::get("library.empty_folders");
 }
 
+void BookPages::showBooks(const QVector<Book> &list, CoverSize size, bool keepPage)
+{
+    home = false;
+    view = View::Grid;
+    coverSize = size;
+    books = list;
+    if (!keepPage)
+        page = 0;
+    dirty = true;
+    emptyText.clear();
+}
+
+QStringList BookPages::visibleKeys()
+{
+    QStringList keys;
+    for (const auto &hit : placements())
+        keys.append(hit.book.key);
+    return keys;
+}
+
 bool BookPages::listNeedsPager(QSize screen, int availableHeight) const
 {
     const auto cells = listCells(screen, availableHeight);
