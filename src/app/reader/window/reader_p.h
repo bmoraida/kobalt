@@ -679,6 +679,7 @@ private:
     void buildSleepController();
     SleepController::State sleepState() const;
     void buildToolbar();
+    void applyWifiSwitch();
     void buildScrubber();
     kobalt::reader::AppearanceLayout buildMenu();
     void buildAppearance(const kobalt::reader::AppearanceLayout &layout);

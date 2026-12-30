@@ -779,6 +779,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     }
     const auto systemDraft = general ? general->systemPage.draft() : settingsEdit.detached.system;
     progressSync->applyFeaturePreference();
+    applyWifiSwitch();
     if (!features::enabled(preferences, features::Words))
         dictionaryWords->disableSaving();
     if (!features::enabled(preferences, features::Annotations) && annotation->mode())

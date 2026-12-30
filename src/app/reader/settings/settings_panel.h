@@ -100,6 +100,8 @@ struct SettingsPanelInputs
     // The Debug tab offers the desktop radio simulator.
     bool radioSimulation = false;
     bool downloadableDictionaries = true;
+    // The reading menu's Wi-Fi indicator can switch the radio.
+    bool wifiSwitchSupported = false;
     bool sleepScreenSupported = false;
     bool automaticBookOpeningSupported = false;
     bool showKobaltLibrarySupported = false;

@@ -3,10 +3,10 @@
 
 namespace kobalt::features {
 inline constexpr const char *keys[] = {
-    "disable_navigate",        "disable_stats",    "disable_annotations",
-    "disable_bookmarks",       "disable_kosync",   "disable_words",
-    "disable_highlight_links", "disable_activity", "disable_menu_book_progress",
-    "disable_recent_books"
+    "disable_navigate",        "disable_stats",      "disable_annotations",
+    "disable_bookmarks",       "disable_kosync",     "disable_words",
+    "disable_highlight_links", "disable_activity",   "disable_menu_book_progress",
+    "disable_recent_books",    "disable_wifi_switch"
 };
 
 enum Feature {
@@ -19,7 +19,8 @@ enum Feature {
     HighlightLinks,
     Activity,
     MenuBookProgress,
-    RecentBooks
+    RecentBooks,
+    WifiSwitch
 };
 
 // Settings > System > Developer. Debug mode shows the Debug tab, the debug

@@ -7,6 +7,7 @@
 #include "ui/style/fonts.h"
 #include "ui/controls/keyboard.h"
 #include "support/strings.h"
+#include "sync/kosync_transport.h"
 #include <QKeyEvent>
 #include <QDir>
 #include <QGuiApplication>
@@ -115,6 +116,15 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device, const QString 
         QObject::connect(device.get(), &Device::wifiChanged, context,
                          [device, changed] { changed(device->state().wifi); });
     };
+    result.hardware.radios = [] {
+        RadioCapabilities capabilities;
+        capabilities.wifi = true;
+        return capabilities;
+    };
+    result.hardware.setWifi = [device](bool enabled) {
+        return (enabled || !kosync::networkInUse(0)) && device->setWifiEnabled(enabled);
+    };
+    result.hardware.wifiMenuSwitch = true;
     // The Kindle reports only a connected device, so Bluetooth counts as on
     // while one is connected.
     result.hardware.observeBluetooth = [device](QObject *context,

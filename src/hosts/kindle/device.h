@@ -37,6 +37,7 @@ public:
     void stop();
     int setBrightness(int percent);
     int setWarmth(int level);
+    bool setWifiEnabled(bool enabled);
 
     bool warmthVerified() const { return warmthConfirmed; }
 
@@ -78,6 +79,7 @@ private:
     QMap<QString, PropertyReply> sample;
     bool reading = false, stopped = false, initialized_ = false;
     bool brightnessConfirmed = false, warmthConfirmed = false;
+    bool changingWifi = false;
     quint64 lightRevision = 0;
     quint64 powerRevision = 0;
     QProcess bridge;

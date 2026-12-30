@@ -77,6 +77,7 @@ LibrarySettings::LibrarySettings(LibraryView &library, ReaderHostServices servic
     options.downloadableDictionaries = host.integrations.downloadableDictionaries
             && host.integrations.dictionary
             && !(host.display.devicePreview && host.display.devicePreview());
+    options.wifiSwitchSupported = host.hardware.wifiMenuSwitch;
     panel = new SettingsPanel(this, options);
     fonts = discoverInterfaceFonts(inputs);
     for (const auto &font : fonts)
