@@ -101,6 +101,8 @@ struct SettingsPanelInputs
     bool radioSimulation = false;
     std::function<void()> askBooxRefresh;
     bool downloadableDictionaries = true;
+    // The reading menu's Wi-Fi indicator can switch the radio.
+    bool wifiSwitchSupported = false;
     bool sleepScreenSupported = false;
     bool automaticBookOpeningSupported = false;
     bool showKobaltLibrarySupported = false;

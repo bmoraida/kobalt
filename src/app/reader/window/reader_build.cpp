@@ -1273,6 +1273,16 @@ bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
     return complete;
 }
 
+void Reader::applyWifiSwitch()
+{
+    if (!menuWifi || !services.hardware.wifiMenuSwitch || !services.hardware.setWifi)
+        return;
+    if (features::enabled(preferences, features::WifiSwitch))
+        menuWifi->setToggle([this](bool enabled) { services.hardware.setWifi(enabled); });
+    else
+        menuWifi->setToggle({});
+}
+
 void Reader::buildToolbar()
 {
     auto &prepared = *services.display.preparedControls;
@@ -1288,6 +1298,7 @@ void Reader::buildToolbar()
     menuBattery = toolbarComposition.battery;
     menuBluetooth = toolbarComposition.bluetooth;
     menuWifi = toolbarComposition.wifi;
+    applyWifiSwitch();
     updateMenuStatus();
     connect(toolbarComposition.exitAction, &QPushButton::clicked, this, [this] {
         const auto &library = services.integrations.showKobaltLibrary;
@@ -1870,6 +1881,7 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.updateChannel.trial = services.integrations.otaTrial;
     settingsInputs.keyboard = services.integrations.keyboard;
     settingsInputs.downloadableDictionaries = services.integrations.downloadableDictionaries;
+    settingsInputs.wifiSwitchSupported = services.hardware.wifiMenuSwitch;
     settingsInputs.animationSupport = services.display.animationSupport();
     settingsInputs.screenRefreshSupported = bool(services.display.screenRefreshSupported);
     settingsInputs.readingTimeoutSupported = bool(services.display.setReadingTimeout);

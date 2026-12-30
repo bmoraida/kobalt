@@ -119,6 +119,7 @@ const FeatureOption featureOptions[] = {
     { features::Bookmarks, "features.bookmarks", ui::ControlIcon::Bookmark },
     { features::HighlightLinks, "features.highlight_links", ui::ControlIcon::Link },
     { features::Words, "features.words", ui::wordIcons::MyWords },
+    { features::WifiSwitch, "features.wifi_switch", ui::ControlIcon::WifiHigh },
 };
 static_assert(sizeof(featureOptions) / sizeof(*featureOptions)
                       == sizeof(features::keys) / sizeof(*features::keys),
@@ -2185,6 +2186,8 @@ void SettingsPanel::updateFeatureOptions()
 {
     QStringList labels, hidden;
     for (const auto &entry : featureOptions) {
+        if (entry.feature == features::WifiSwitch && !inputs.wifiSwitchSupported)
+            continue;
         labels.append(strings::get(entry.label));
         if (!features::enabled(featurePreferences, entry.feature))
             hidden.append(labels.last());
@@ -2217,6 +2220,8 @@ void SettingsPanel::showDisabledFeatures()
     QVector<ui::DescribedOption *> options;
     ui::DescribedOption *stats = nullptr, *activity = nullptr;
     for (const auto &entry : featureOptions) {
+        if (entry.feature == features::WifiSwitch && !inputs.wifiSwitchSupported)
+            continue;
         const auto *key = features::keys[entry.feature];
         auto description = strings::get((QByteArray(entry.label) + "_description").constData());
         if (entry.feature == features::Kosync) {

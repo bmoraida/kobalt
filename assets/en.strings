@@ -2666,6 +2666,8 @@
 "words.remove_detail" = "“%1” will be removed from My Words.";
 "words.remove_confirm" = "Remove";
 "dictionary_panel.actions" = "Lookup actions";
+"features.wifi_switch" = "Wi-Fi switch";
+"features.wifi_switch_description" = "Hides the Wi-Fi switch in the reading menu. Airplane mode in System settings still works.";
 "features.words" = "My Words";
 "features.words_description" = "Hides the Words tab, the dictionary's save button and My Words in the Library. New lookups won't be (automatically) saved, but words you've already saved won't be deleted.";
 "features.highlight_links" = "Highlight links";

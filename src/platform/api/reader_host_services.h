@@ -180,6 +180,8 @@ struct ReaderHardware
     // observeBluetooth report when the change has happened.
     std::function<RadioCapabilities()> radios;
     std::function<bool(bool on)> setWifi;
+    // Also lets the reading menu's Wi-Fi indicator switch the radio.
+    bool wifiMenuSwitch = false;
     std::function<bool(bool on)> setBluetooth;
 
     RadioControls radioControls() const

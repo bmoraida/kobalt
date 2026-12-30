@@ -131,6 +131,32 @@ int Device::percentStep(int maximum)
     return maximum > 0 ? qMax(1, qCeil(100.0 / maximum)) : 1;
 }
 
+bool Device::setWifiEnabled(bool enabled)
+{
+    if (stopped || changingWifi || state_.sleeping)
+        return false;
+    changingWifi = true;
+    QPointer<Device> guard(this);
+    properties.writeAsync({ QStringLiteral("com.lab126.wifid"), QStringLiteral("enable") },
+                          enabled ? 1 : 0, [guard, enabled](PropertyReply reply) {
+                              if (!guard)
+                                  return;
+                              guard->changingWifi = false;
+                              if (reply.ok) {
+                                  guard->state_.wifi.enabled = enabled;
+                                  if (!enabled) {
+                                      guard->state_.wifi.connected = false;
+                                      guard->state_.wifi.strength = -1;
+                                  }
+                              } else
+                                  qWarning() << "Kindle Wi-Fi change failed";
+                              emit guard->wifiChanged();
+                              if (guard)
+                                  guard->refresh();
+                          });
+    return true;
+}
+
 DeviceState Device::decode(const QMap<QString, PropertyReply> &values)
 {
     DeviceState state;
