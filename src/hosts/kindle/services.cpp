@@ -2,6 +2,7 @@
 #include "device.h"
 #include "network.h"
 #include "dictionary.h"
+#include "system_fonts.h"
 #include "dictionaries/stardict.h"
 #include "ui/style/fonts.h"
 #include "ui/controls/keyboard.h"
@@ -134,7 +135,7 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device, const QString 
     result.hardware.pageButtonDirection = [](QKeyEvent *event) {
         return pageButtonDirection(event->key());
     };
-    result.display.fontFamilies = [] { return QStringList{}; };
+    result.display.fontFamilies = [] { return systemFontFamilies(); };
     result.display.uiFont = [] { return ui::interfaceFont(); };
     result.lifecycle.suspended = [device] { return device->state().sleeping; };
     result.hardware.lightAvailable = [device] { return device->state().hasLight(); };
