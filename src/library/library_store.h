@@ -101,11 +101,16 @@ public:
     // copy only after validation, before publishing the entry.
     bool addBook(const QString &path, const QString &sourceName = {},
                  const std::function<bool()> &accept = {}, BookInspection *failure = nullptr);
+    // Imports an EPUB on the existing scanner, then reports whether it was indexed.
+    void importBook(const QString &path, std::function<void(bool)> done = {});
     void removeBook(const QString &key);
     void setMark(const QString &key, Book::Mark mark);
     void setOpened(const QString &key);
     void setProgress(const QString &key, int percent, bool finished);
     void setSettings(const Settings &settings);
+    // Reads a book's description from its file on a worker thread. `done`
+    // runs on this object's thread, with an empty text when there is none.
+    void readDescription(const QString &key, std::function<void(const QString &)> done);
     void save();
     void profileReset();
     // Scan progress can wait for the next redraw. A removal, shelf switch or
@@ -154,6 +159,9 @@ private:
     bool ready = false;
     void touchBook(const QString &key, Change change = Change::Books);
     void touch(Change change = Change::Books);
+    QHash<QString, QVector<std::function<void(bool)>>> pendingImports, runningImports;
+    QSet<QString> completedImports;
+    void startImports();
     void queueSave();
     void restoreRecent(const QString &key);
     void retireCover(const QString &name);

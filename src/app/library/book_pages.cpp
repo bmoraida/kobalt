@@ -148,10 +148,31 @@ void BookPages::rebuild(const Index &index, const QString &text, bool keepPage, 
         emptyText = strings::get("library.empty_folders");
 }
 
+void BookPages::showBooks(const QVector<Book> &list, CoverSize size, bool keepPage)
+{
+    home = false;
+    view = View::Grid;
+    coverSize = size;
+    books = list;
+    if (!keepPage)
+        page = 0;
+    dirty = true;
+    emptyText.clear();
+}
+
+QStringList BookPages::visibleKeys()
+{
+    QStringList keys;
+    for (const auto &hit : placements())
+        keys.append(hit.book.key);
+    return keys;
+}
+
 int BookPages::belowCover() const
 {
     return metrics::gridBarGap + metrics::barHeight
-            + (home ? metrics::gridBarGap + percentHeight() : 0);
+            + (home ? metrics::gridBarGap + percentHeight() : 0)
+            + (coverLabels ? 2 * (metrics::gridBarGap + percentHeight()) : 0);
 }
 
 QSize BookPages::gridCells(int width, int height) const
@@ -694,6 +715,15 @@ void BookPages::paintGrid(QPainter &painter, const QColor &ink, const QColor &pa
                                   percentHeight()),
                             strings::percentage(book.percent), Qt::AlignLeft, ink,
                             chrome::numberText);
+        }
+        if (coverLabels) {
+            const int offset = metrics::gridBarGap + metrics::barHeight
+                    + (home ? metrics::gridBarGap + percentHeight() : 0);
+            const int y = hit.cover.bottom() + 1 + offset + metrics::gridBarGap;
+            const QRect author(hit.cover.left(), y, hit.cover.width(), percentHeight());
+            drawCaption(painter, author, book.author, Qt::AlignLeft, ink, chrome::numberText);
+            drawCaption(painter, author.translated(0, percentHeight() + metrics::gridBarGap),
+                        seriesText(book), Qt::AlignLeft, ink, chrome::numberText);
         }
     }
 }

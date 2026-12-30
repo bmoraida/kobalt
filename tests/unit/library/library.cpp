@@ -880,9 +880,10 @@ int main(int argc, char **argv)
                     "Retry Markdown hidden by the old size limit");
         }
         auto unchanged = loaded;
+        // The kindle branch used version 2 for its own reading, so every such book is read again.
         unchanged.books["/books/a.epub"].metadata = 2;
-        require(unchanged.plan("/books", listing).read.size() == 1,
-                "The Markdown upgrade must not reread unchanged EPUBs");
+        require(unchanged.plan("/books", listing).read.size() == 2,
+                "A book read as version 2 was not read again");
         auto outdated = loaded;
         outdated.books["/books/a.epub"].metadata = 1;
         require(outdated.plan("/books", { { "/books/a.epub", "/books", "a.epub", 5, 6 } })
@@ -1243,6 +1244,39 @@ int main(int argc, char **argv)
         require(!store.scanning() && store.index().books.isEmpty()
                         && QDir(profile + "/library-covers").entryList(QDir::Files).isEmpty(),
                 "A late scan restored a removed folder's book or cover");
+    }
+    // A downloaded book can arrive during a folder scan. Importing it must
+    // leave the folder and reading progress intact when it is already indexed.
+    {
+        const auto profile = root.filePath("download-import");
+        const auto shelf = root.filePath("download-shelf");
+        const auto path = shelf + "/download.epub";
+        const auto invalid = root.filePath("invalid-download.epub");
+        write(path, epub("Downloaded entry", "", true));
+        write(invalid, "not an EPUB");
+        Store store(profile, std::make_shared<LocalSource>());
+        store.addFolder({ shelf, "Downloads" });
+        int imports = 0;
+        store.importBook(path, [&](bool added) { imports += added ? 1 : -1; });
+        store.importBook(path, [&](bool added) { imports += added ? 1 : -1; });
+        bool rejected = false;
+        store.importBook(invalid, [&](bool added) { rejected = !added; });
+        QElapsedTimer elapsed;
+        const auto drain = [&] {
+            elapsed.restart();
+            while (store.scanning() && elapsed.elapsed() < 10000)
+                QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+            require(!store.scanning(), "Download import did not finish");
+        };
+        drain();
+        require(imports == 2 && rejected && !store.index().books.contains(invalid),
+                "Download imports reported the wrong results");
+        store.setProgress(path, 54, false);
+        store.importBook(path);
+        drain();
+        const auto imported = store.index().books.value(path);
+        require(imported.folder == shelf && imported.percent == 54,
+                "Download import lost the book's folder or reading progress");
     }
     // Imported books can share a cover name. Keep it until the last reference goes.
     {

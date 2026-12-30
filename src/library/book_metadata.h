@@ -16,7 +16,9 @@ using BookMetadata = BookPreview;
 inline constexpr QSize coverSize{ 240, 360 };
 // Raise this when readBookMetadata reads something new. Books read by an
 // older version are read again by the next scan.
-inline constexpr int metadataVersion = 3;
+// The kindle branch stamped its books with version 2 before upstream gave 2 and
+// 3 their present meaning. Version 4 reads those books again.
+inline constexpr int metadataVersion = 4;
 // Read an existing Library thumbnail with a bounded decode size.
 QImage readShelfCover(const QString &path);
 // Shared by the shelf, the upload page and the receiver.

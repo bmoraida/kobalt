@@ -82,6 +82,7 @@ public:
     enum class Destination { Quit, Home };
     void setLibraryRescanAction(std::function<void()> action);
     void setTransferAction(library::TransferAction action);
+    void configureLibrary(std::function<void(library::LibraryView &)> configure);
     void setLibraryExitAction(std::function<void()> action,
                               std::function<void()> openIntegration = {},
                               Destination destination = Destination::Quit);
@@ -156,6 +157,7 @@ private:
     std::function<void()> libraryExitAction, openPocketBookIntegration, libraryRescanAction;
     library::TransferAction transfer;
     Destination exitDestination = Destination::Quit;
+    std::function<void(library::LibraryView &)> libraryConfiguration;
     CheckForUpdate updateCheck;
     UpdateChannelPreference updatePreference;
 

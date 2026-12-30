@@ -20,4 +20,10 @@ target_link_libraries(kobalt_library
     PUBLIC ${qt_gui} kobalt_storage
     PRIVATE ${qt}::Network ${qt}::Sql kobalt_publication kobalt_support ${kobalt_zlib})
 target_include_directories(kobalt_library SYSTEM PRIVATE "${prefix}/include")
+if(KOBALT_TARGET STREQUAL "kindle" OR KOBALT_TARGET STREQUAL "desktop")
+    target_sources(kobalt_library PRIVATE
+        opds/browser.cpp opds/browser.h opds/client.cpp opds/client.h opds/feed.cpp)
+    target_link_libraries(kobalt_library PRIVATE "${prefix}/lib/libwebpdecoder.a")
+    set_target_properties(kobalt_library PROPERTIES AUTOMOC ON)
+endif()
 kobalt_configure_directory_sources()

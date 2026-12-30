@@ -153,6 +153,9 @@ function(kobalt_regressions group)
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_model)
         elseif(check STREQUAL "qt_compat")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_support)
+        elseif(check MATCHES "^opds_(browser|feed)$")
+            target_include_directories(kobalt-${name}-tests PRIVATE "${source}")
+            target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_library kobalt_support Qt6::Network)
         elseif(check STREQUAL "storyteller")
             target_include_directories(kobalt-${name}-tests PRIVATE "${source}")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_sync kobalt_support)
@@ -189,7 +192,7 @@ function(kobalt_regressions group)
         target_compile_definitions(kobalt-${name}-tests PRIVATE
             KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}" KOBALT_FONT_DIRECTORY="${KOBALT_ASSETS}/fonts"
             KOBALT_INSTALLED_FONTS)
-        if(check MATCHES "^(vertical_spacing|large_toc|ncx_time_estimates|links|search|chapter_parity|page_estimate|bookmark_session|document_cache|reading_book)$")
+        if(check MATCHES "^(vertical_spacing|large_toc|ncx_time_estimates|links|search|chapter_parity|page_estimate|bookmark_session|document_cache|reading_book|opds_browser)$")
             target_compile_definitions(kobalt-${name}-tests PRIVATE KOBALT_TEST_ZIP="${KOBALT_TEST_ZIP}")
         endif()
         if(check MATCHES "^(search|reading_book|legacy_profiles|mixed_writing)$")
@@ -307,6 +310,8 @@ kobalt_regressions(model
     publication/plain_archive
     reading/reading_progress
     library/library library/transfer_server
+    library/opds_browser
+    library/opds_feed
     sync/kosync sync/sync_coordinator sync/storyteller
     reading/annotation_draft reading/chapter_progress reading/style_sample_cache
     storage/preview_store
