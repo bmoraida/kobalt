@@ -150,6 +150,9 @@ function(kobalt_regressions group)
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_model)
         elseif(check STREQUAL "qt_compat")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_support)
+        elseif(check STREQUAL "storyteller")
+            target_include_directories(kobalt-${name}-tests PRIVATE "${source}")
+            target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_sync kobalt_support)
         elseif(group STREQUAL "component" OR check STREQUAL "reader_orientation")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-desktop kobalt-core)
         else()
@@ -299,7 +302,7 @@ kobalt_regressions(model
     publication/plain_archive
     reading/reading_progress
     library/library
-    sync/kosync sync/sync_coordinator
+    sync/kosync sync/sync_coordinator sync/storyteller
     reading/annotation_draft reading/chapter_progress reading/style_sample_cache
     storage/preview_store
     support/save_wait

@@ -967,7 +967,7 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
     }
     const auto account = QFileInfo(paths.syncAccount()).fileName();
     switch (const auto damage =
-                    jsonDamage(paths.syncAccount(), maxJsonBytes, true, basicSyncAccountSchema)) {
+                    jsonDamage(paths.syncAccount(), maxJsonBytes, true, bearerSyncAccountSchema)) {
     case Damage::None:
         break;
     case Damage::Unreadable:

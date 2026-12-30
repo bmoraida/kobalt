@@ -7,6 +7,9 @@
 #include "ui/style/widget_theme.h"
 
 #include "fixture.h"
+#include "app/reader/settings/pages/kosync_page.h"
+#include <QFile>
+#include <algorithm>
 
 using namespace desktop_tests;
 
@@ -128,6 +131,19 @@ void ScreenshotTests::screens()
     QCOMPARE(field.pixelColor(field.width() - 8, 8), paper);
     QVERIFY(field.pixelColor(field.width() / 2, 0) != paper);
     QVERIFY(fixture.press("kosyncEditCancel"));
+    auto *sync = dynamic_cast<kobalt::reader::KosyncPage *>(fixture.widget("kosyncPage"));
+    QVERIFY(sync);
+    QFile qr(QFINDTESTDATA("storyteller-device-qr.svg"));
+    QVERIFY(qr.open(QIODevice::ReadOnly));
+    sync->showDeviceLogin("https://storyteller.example/device", "ABCD-1234", qr.readAll());
+    auto *qrDialog = fixture.widget("storytellerQrDialog");
+    QVERIFY(qrDialog && qrDialog->isVisible());
+    const auto labels = qrDialog->findChildren<QLabel *>();
+    QVERIFY(std::any_of(labels.begin(), labels.end(), [](const QLabel *label) {
+        return label->isVisible() && label->height() > 0 && !label->pixmap().isNull();
+    }));
+    QVERIFY(capture(fixture, name + "-storyteller-qr-login"));
+    QVERIFY(fixture.press("storytellerQrCancel"));
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
     captureReturnPressed(fixture, name);

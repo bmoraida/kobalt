@@ -24,7 +24,7 @@ Kobalt keeps saved reading data apart from disposable caches. Storage formats ha
 | Reader settings (`settings.json` on Kobo, `reader-settings.json` by default) | `schema: 1` |
 | Kobo battery history (`battery.sqlite`) | `PRAGMA user_version = 3` |
 | Legacy battery history (`battery-usage.json`) | `schema: 1` |
-| `kosync.json` | `schema: 1` for standard KOSync, `schema: 2` for Basic authentication |
+| `kosync.json` | `schema: 1` for standard KOSync, `schema: 2` for Basic authentication, `schema: 3` for Storyteller |
 | `kobalt.sqlite` | `PRAGMA user_version = 4` |
 | Book records (`book_state`) and `profile_state` records | format 1 |
 | Legacy JSON book state | `schema: 1` |

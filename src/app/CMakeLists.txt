@@ -4,7 +4,8 @@ set_target_properties(kobalt_app PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_COD
 target_link_libraries(kobalt_app PRIVATE
     kobalt_assets kobalt_dictionaries kobalt_engine kobalt_library kobalt_model kobalt_platform
     kobalt_publication kobalt_reading kobalt_render kobalt_settings kobalt_storage kobalt_support
-    kobalt_sync kobalt_ui)
+    kobalt_sync kobalt_ui "${prefix}/lib/liblunasvg.a")
+target_include_directories(kobalt_app SYSTEM PRIVATE "${prefix}/include")
 if(KOBALT_TARGET STREQUAL "desktop" AND NOT KOBALT_DESKTOP_SENSORS)
     target_compile_definitions(kobalt_app PRIVATE KOBALT_NO_SENSORS)
 else()

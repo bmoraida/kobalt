@@ -139,14 +139,16 @@ bool SyncCoordinator::start(Connection connection, bool retryRead)
 }
 
 bool SyncCoordinator::login(const QString &server, const QString &username, const QString &password,
-                            Client::Done done, Client::ServerDetected detected, ServerType type)
+                            Client::Done done, Client::ServerDetected detected, ServerType type,
+                            Client::DeviceChallenge challenge)
 {
     if (busy() || finalPhase_ != FinalPhase::Idle)
         return false;
     ++epoch_;
     authenticating_ = true;
-    prepareNetwork(true, [this, server, username, password, done, detected, type] {
-        deadline_.start(10000);
+    prepareNetwork(true, [this, server, username, password, done, detected, type, challenge] {
+        if (!challenge)
+            deadline_.start(10000);
         const auto epoch = epoch_;
         QPointer<SyncCoordinator> guard(this);
         Client::ServerDetected discoveryFinished;
@@ -159,21 +161,23 @@ bool SyncCoordinator::login(const QString &server, const QString &username, cons
                 detected(label);
             };
         }
-        client_.login(
-                server, username, password,
-                [this, guard, epoch, done](const QString &error) {
-                    if (!guard || epoch != epoch_)
-                        return;
-                    deadline_.stop();
-                    authenticating_ = false;
-                    if (error.isEmpty()) {
-                        ++epoch_;
-                        progress_ = {};
-                    }
-                    if (done)
-                        done(error);
-                },
-                std::move(discoveryFinished), type, Client::Login::ReviewSettings);
+        const auto completeLogin = [this, guard, epoch, done](const QString &error) {
+            if (!guard || epoch != epoch_)
+                return;
+            deadline_.stop();
+            authenticating_ = false;
+            if (error.isEmpty()) {
+                ++epoch_;
+                progress_ = {};
+            }
+            if (done)
+                done(error);
+        };
+        if (challenge)
+            client_.loginWithDevice(server, challenge, completeLogin);
+        else
+            client_.login(server, username, password, completeLogin, std::move(discoveryFinished),
+                          type, Client::Login::ReviewSettings);
         if (guard && epoch == epoch_ && client_.busy())
             notify(EventKind::Status, strings::get("kosync.signing_in"));
     });
@@ -360,7 +364,7 @@ void SyncCoordinator::exchange(bool interactive)
     const auto metadata = initial.metadata;
     QPointer<SyncCoordinator> guard(this);
     client_.pull(
-            document,
+            document, metadata,
             [this, guard, document, epoch, finalUpload, interactive, snapshot,
              metadata](Progress remote, const QString &error) {
                 if (!guard || epoch != epoch_)
@@ -379,8 +383,8 @@ void SyncCoordinator::exchange(bool interactive)
                         return;
                     const auto local = finalUpload ? snapshot : context().local;
                     const bool smart = interactive && client_.mode() == Mode::ManualSmartSync;
-                    const auto action =
-                            progress_.observe(remote, local.position, client_.deviceId(), smart);
+                    const auto action = progress_.observe(remote, local.position,
+                                                          client_.progressDeviceId(), smart);
                     if (action == Reconciler::Action::Compare) {
                         compare(document, metadata, local, remote);
                         return;
@@ -391,7 +395,7 @@ void SyncCoordinator::exchange(bool interactive)
                         finishWithAnnotations(ProgressResult::PendingChoice);
                         return;
                     }
-                    const bool renamed = !smart && remote.deviceId == client_.deviceId()
+                    const bool renamed = !smart && remote.deviceId == client_.progressDeviceId()
                             && remote.device != client_.deviceName() && !local.position.isEmpty();
                     if (action == Reconciler::Action::Current && !renamed)
                         synced();
