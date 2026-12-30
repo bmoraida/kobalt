@@ -53,5 +53,6 @@ struct OpenRequest
     std::shared_ptr<const InspectedSource> inspected{};
     // A window calls readerPresented(). Headless sessions have no paint event.
     bool waitForFirstPaint = false;
+    bool needSyncEdition = false;
 };
 } // namespace kobalt

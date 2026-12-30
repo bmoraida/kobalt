@@ -333,6 +333,8 @@ std::unique_ptr<ReaderSession> ReaderSession::retained()
     retained->syncPath_ = syncPath_;
     retained->syncFilename_ = syncFilename_;
     retained->sourceTitle_ = sourceTitle_;
+    retained->syncIdentifiers_ = syncIdentifiers_;
+    retained->syncMediaOverlays_ = syncMediaOverlays_;
     retained->desired = desired;
     retained->desiredChapterMode = desiredChapterMode;
     retained->temporaryAppearance = temporaryAppearance;

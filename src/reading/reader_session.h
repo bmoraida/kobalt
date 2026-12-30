@@ -204,6 +204,10 @@ public:
 
     QString syncFilename() const { return syncFilename_; }
 
+    const QStringList &syncIdentifiers() const { return syncIdentifiers_; }
+
+    bool syncMediaOverlays() const { return syncMediaOverlays_; }
+
     // Whether the saved state passed to open belongs to this version of the book.
     bool savedStateMatched() const { return savedMatched; }
 
@@ -932,6 +936,8 @@ private:
     QByteArray syncDigest_;
     QByteArray syncFilenameDigest_;
     QString syncFilename_, syncPath_, sourceTitle_;
+    QStringList syncIdentifiers_;
+    bool syncMediaOverlays_ = false;
     bool savedMatched = false;
     bool reloadOpening = false;
     QString identity_;

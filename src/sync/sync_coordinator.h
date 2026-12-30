@@ -69,7 +69,8 @@ public:
     bool start(Connection connection, bool retryRead);
     bool login(const QString &server, const QString &username, const QString &password,
                Client::Done done, Client::ServerDetected detected = {},
-               ServerType type = ServerType::Automatic, const HttpHeaders &headers = {});
+               ServerType type = ServerType::Automatic, const HttpHeaders &headers = {},
+               Client::DeviceChallenge challenge = {});
     enum class FinalNetwork { Existing, Reconnect };
     // An older upload finishes before the final read/write exchange starts.
     // The same deadline covers that wait and the exchange. Cancel drops done.

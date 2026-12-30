@@ -18,6 +18,7 @@ struct OpeningJob
     QJsonObject saved;
     QString nativeLocation, exactHostPassage, localFallbackPosition;
     bool needPackagePath = false;
+    bool needSyncEdition = false;
     std::shared_ptr<SourceLease> lease;
     ResourceFactory factory;
     std::shared_ptr<const InspectedSource> inspected;
@@ -62,6 +63,8 @@ struct OpeningOutput
     ReaderFrame frame;
     OpeningResult outcome;
     QByteArray digest, syncDigest;
+    QStringList syncIdentifiers;
+    bool hasMediaOverlays = false;
     bool savedMatches = false;
 };
 

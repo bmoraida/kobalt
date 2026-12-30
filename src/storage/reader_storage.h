@@ -52,6 +52,7 @@ inline constexpr qint64 maxJsonBytes = 16384;
 // The settings file also holds the text presets, so it can be larger.
 inline constexpr qint64 maxSettingsBytes = 128 * 1024;
 inline constexpr int basicSyncAccountSchema = 2;
+inline constexpr int bearerSyncAccountSchema = 3;
 // Invalid covers bad JSON and a top level that is not an object.
 JsonRead parseJsonObject(QByteArray bytes);
 JsonRead readJsonFile(const QString &path, qint64 maxBytes = maxJsonBytes);

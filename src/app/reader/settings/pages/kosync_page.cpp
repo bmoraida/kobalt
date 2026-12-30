@@ -14,6 +14,7 @@
 #include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
 #include "kosync_page.h"
+#include "app/messages/device_login_message.h"
 #include "app/reader/settings/settings_rows.h"
 #include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/settings_search.h"
@@ -367,6 +368,10 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         if (loginRequested)
             loginRequested();
     });
+    qrLogin_ = primary("storytellerQrLogin", "storyteller.qr_login", [this] {
+        if (qrLoginRequested)
+            qrLoginRequested();
+    });
     typeButton_ = field("kosyncServerType", "kosync.server_type", ControlIcon::Settings,
                         [this] { showChoices(true); });
     headersButton_ = field("kosyncHeaders", "kosync.advanced", ControlIcon::Advanced,
@@ -489,6 +494,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
 
 KosyncPage::~KosyncPage()
 {
+    dismissDeviceLogin();
     dismissEditor();
 }
 
@@ -500,6 +506,10 @@ void KosyncPage::detach()
     filenameMatchingChanged = {};
     sendMetadataChanged = {};
     deviceNameChanged = {};
+    const bool deviceLoginOpen = bool(deviceLogin_);
+    dismissDeviceLogin();
+    const auto cancelDeviceLogin = std::move(qrLoginCancelled);
+    qrLoginRequested = {};
     loginRequested = {};
     cancelRequested = {};
     revertRequested = {};
@@ -508,6 +518,8 @@ void KosyncPage::detach()
     logoutRequested = {};
     syncRequested = {};
     reviewRequested = {};
+    if (deviceLoginOpen && cancelDeviceLogin)
+        cancelDeviceLogin();
 }
 
 void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy, ReaderBrand brand)
@@ -863,6 +875,8 @@ void KosyncPage::setStatus(const QString &status, bool busy)
 {
     busy_ = busy;
     status_->setText(status);
+    if (!busy)
+        dismissDeviceLogin();
     present();
     if (stateChanged)
         stateChanged();
@@ -970,6 +984,7 @@ void KosyncPage::present()
     usernameButton_->setVisible(account || login);
     passwordButton_->setVisible(login);
     primary(login_, login);
+    primary(qrLogin_, login && bool(qrLoginRequested));
     // Keep the override below the form during sign-in, beside the URL in Account.
     if (account || login || setup) {
         auto *rows = static_cast<QVBoxLayout *>(layout());
@@ -1683,9 +1698,40 @@ void KosyncPage::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
 }
 
+void KosyncPage::showDeviceLogin(const QString &url, const QString &code, const QByteArray &svg)
+{
+    dismissDeviceLogin();
+    auto *dialog = deviceLoginMessage(overlayParent_, url, code, svg);
+    deviceLogin_ = dialog;
+    const auto cancel = [this] {
+        dismissDeviceLogin();
+        if (qrLoginCancelled)
+            qrLoginCancelled();
+    };
+    dialog->dismissed = cancel;
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, cancel);
+    dialog->show();
+    dialog->raise();
+    dialog->primaryButton()->setFocus();
+}
+
+void KosyncPage::dismissDeviceLogin()
+{
+    if (!deviceLogin_)
+        return;
+    deviceLogin_->hide();
+    deviceLogin_->deleteLater();
+    deviceLogin_ = nullptr;
+}
+
 void KosyncPage::hideEvent(QHideEvent *event)
 {
     dismissEditor();
+    if (deviceLogin_) {
+        dismissDeviceLogin();
+        if (qrLoginCancelled)
+            qrLoginCancelled();
+    }
     clearPassword();
     view_ = setupPending_ ? View::Later : View::Main;
     present();

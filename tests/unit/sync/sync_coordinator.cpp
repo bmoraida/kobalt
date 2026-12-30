@@ -159,12 +159,14 @@ void discoveryKeepsAuthenticationBudget(const QString &path)
     // Stand in for time already spent discovering the server.
     deadline->start(1000);
     http.finish(1);
-    require(http.replies.size() == 3 && deadline->interval() == 10000,
-            "authentication gets its complete budget after discovery");
+    // The Storyteller capability probe is the last step of discovery.
     http.finish(2);
-    require(!signedIn && http.replies.size() == 4, "check annotations after authentication");
-    QMetaObject::invokeMethod(deadline, "timeout", Qt::DirectConnection);
+    require(http.replies.size() == 4 && deadline->interval() == 10000,
+            "authentication gets its complete budget after discovery");
     http.finish(3);
+    require(!signedIn && http.replies.size() == 5, "check annotations after authentication");
+    QMetaObject::invokeMethod(deadline, "timeout", Qt::DirectConnection);
+    http.finish(4);
     require(signedIn && !owner.busy(), "authentication completes after discovery");
 }
 

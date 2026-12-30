@@ -80,6 +80,9 @@ public:
 
     void clearPassword();
     void dismissEditor();
+    void showDeviceLogin(const QString &url, const QString &code, const QByteArray &svg);
+    void dismissDeviceLogin();
+    std::function<void()> qrLoginRequested, qrLoginCancelled;
     QPointer<ui::ModalOverlay> editorDialog;
     // Preparing the page or restoring a selection must not start a network request.
     std::function<void()> tabOpened;
@@ -183,7 +186,8 @@ private:
     ui::DescribedOption *metadataOption_, *annotationsOption_;
     bool crosspoint_ = false;
     bool bookAvailable_ = true;
-    QPushButton *login_, *logout_, *sync_;
+    QPushButton *login_, *qrLogin_, *logout_, *sync_;
+    QPointer<ui::NoticeModal> deviceLogin_;
     ui::CaptionButton *modeButton_, *review_;
     int reviewCount_ = 0;
     QLabel *description_, *status_, *lastSync_;

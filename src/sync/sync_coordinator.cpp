@@ -156,29 +156,29 @@ bool SyncCoordinator::start(Connection connection, bool retryRead)
 
 bool SyncCoordinator::login(const QString &server, const QString &username, const QString &password,
                             Client::Done done, Client::ServerDetected detected, ServerType type,
-                            const HttpHeaders &headers)
+                            const HttpHeaders &headers, Client::DeviceChallenge challenge)
 {
     if (busy() || finalPhase_ != FinalPhase::Idle)
         return false;
     ++epoch_;
     authenticating_ = true;
-    prepareNetwork(true, [this, server, username, password, done, detected, type, headers] {
-        deadline_.start(10000);
-        const auto epoch = epoch_;
-        QPointer<SyncCoordinator> guard(this);
-        Client::ServerDetected discoveryFinished;
-        if (detected) {
-            discoveryFinished = [this, guard, epoch, detected](const QString &label) {
-                if (!guard || epoch != epoch_)
-                    return;
-                // Discovery requests have their own short deadlines.
-                deadline_.start(10000);
-                detected(label);
-            };
-        }
-        client_.login(
-                server, username, password,
-                [this, guard, epoch, done](const QString &error) {
+    prepareNetwork(
+            true, [this, server, username, password, done, detected, type, headers, challenge] {
+                if (!challenge)
+                    deadline_.start(10000);
+                const auto epoch = epoch_;
+                QPointer<SyncCoordinator> guard(this);
+                Client::ServerDetected discoveryFinished;
+                if (detected) {
+                    discoveryFinished = [this, guard, epoch, detected](const QString &label) {
+                        if (!guard || epoch != epoch_)
+                            return;
+                        // Discovery requests have their own short deadlines.
+                        deadline_.start(10000);
+                        detected(label);
+                    };
+                }
+                const auto completeLogin = [this, guard, epoch, done](const QString &error) {
                     if (!guard || epoch != epoch_)
                         return;
                     deadline_.stop();
@@ -189,11 +189,16 @@ bool SyncCoordinator::login(const QString &server, const QString &username, cons
                     }
                     if (done)
                         done(error);
-                },
-                std::move(discoveryFinished), type, Client::Login::ReviewSettings, headers);
-        if (guard && epoch == epoch_ && client_.busy())
-            notify(EventKind::Status, strings::get("kosync.signing_in"));
-    });
+                };
+                if (challenge)
+                    client_.loginWithDevice(server, challenge, completeLogin, headers);
+                else
+                    client_.login(server, username, password, completeLogin,
+                                  std::move(discoveryFinished), type, Client::Login::ReviewSettings,
+                                  headers);
+                if (guard && epoch == epoch_ && client_.busy())
+                    notify(EventKind::Status, strings::get("kosync.signing_in"));
+            });
     return true;
 }
 
@@ -423,7 +428,7 @@ void SyncCoordinator::exchange(bool interactive)
     const auto metadata = initial.metadata;
     QPointer<SyncCoordinator> guard(this);
     client_.pull(
-            document,
+            document, metadata,
             [this, guard, document, epoch, finalUpload, interactive, snapshot,
              metadata](Progress remote, const QString &error) {
                 if (!guard || epoch != epoch_)
@@ -442,8 +447,8 @@ void SyncCoordinator::exchange(bool interactive)
                         return;
                     const auto local = finalUpload ? snapshot : context().local;
                     const bool smart = interactive && client_.mode() == Mode::ManualSmartSync;
-                    const auto action =
-                            progress_.observe(remote, local.position, client_.deviceId(), smart);
+                    const auto action = progress_.observe(remote, local.position,
+                                                          client_.progressDeviceId(), smart);
                     if (diagnosticsActive()) {
                         using Action = Reconciler::Action;
                         const char *decision = action == Action::Choose ? "choose"
@@ -458,7 +463,7 @@ void SyncCoordinator::exchange(bool interactive)
                         if (remote.found) {
                             fields["remote_fraction"] = remote.percentage;
                             fields["same_position"] = samePosition(remote.position, local.position);
-                            fields["same_device"] = remote.deviceId == client_.deviceId();
+                            fields["same_device"] = remote.deviceId == client_.progressDeviceId();
                         }
                         if (!diagnosticDocument_.isEmpty()) {
                             fields["same_document"] = document == diagnosticDocument_;
@@ -480,7 +485,7 @@ void SyncCoordinator::exchange(bool interactive)
                         finishWithAnnotations(ProgressResult::PendingChoice);
                         return;
                     }
-                    const bool renamed = !smart && remote.deviceId == client_.deviceId()
+                    const bool renamed = !smart && remote.deviceId == client_.progressDeviceId()
                             && remote.device != client_.deviceName() && !local.position.isEmpty();
                     if (action == Reconciler::Action::Current && !renamed)
                         synced();

@@ -401,7 +401,8 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                 state.local.position = session->state().value("position").toString();
                 state.local.percentage = percentage();
                 state.metadata = { session->syncFilename(), session->title().trimmed(),
-                                   session->author().trimmed() };
+                                   session->author().trimmed(), session->syncIdentifiers(),
+                                   session->syncMediaOverlays() };
                 const auto lifecycle = callbacks.lifecycle();
                 state.suspended = callbacks.suspended();
                 const bool hidden = lifecycle.hidden || state.suspended
@@ -443,6 +444,8 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     annotationDecision = {};
                     inlineSync = false;
                     openingSync = false;
+                    if (settingsPage)
+                        settingsPage->dismissDeviceLogin();
                     ++choiceEpoch;
                     openingGrace.stop();
                     presentationReady = {};
@@ -854,7 +857,39 @@ void KosyncController::attachPage(KosyncPage &panel)
         configureAnnotations();
         setStatus({});
     };
-    settingsPage->loginRequested = [this] {
+    const auto completeLogin = [this](const QString &error) {
+        if (error.isEmpty()) {
+            if (settingsPage)
+                settingsPage->clearPassword();
+            ++choiceEpoch;
+            positionFailed = false;
+            promptDeferred = false;
+            setReviews({});
+            pendingOffer = checkedAfterSync = false;
+            restart();
+            refreshAccount();
+        }
+        setStatus(error.isEmpty() ? strings::get("kosync.signed_in") : error);
+    };
+    settingsPage->qrLoginCancelled = [this] {
+        cancel();
+        setStatus({});
+    };
+    settingsPage->qrLoginRequested = [this, completeLogin] {
+        const auto originPage = settingsPage;
+        coordinator->login(
+                originPage->server(), {}, {}, completeLogin, {}, originPage->serverType(),
+                originPage->headers(),
+                [this, originPage](const QString &url, const QString &code, const QByteArray &qr) {
+                    if (originPage && originPage == settingsPage && originPage->isVisible())
+                        originPage->showDeviceLogin(url, code, qr);
+                    else {
+                        cancel();
+                        setStatus({});
+                    }
+                });
+    };
+    settingsPage->loginRequested = [this, completeLogin] {
         if (coordinator->busy())
             return;
         const auto server = settingsPage->server(), username = settingsPage->username();
@@ -865,22 +900,7 @@ void KosyncController::attachPage(KosyncPage &panel)
             return;
         }
         coordinator->login(
-                server, username, password,
-                [this](const QString &error) {
-                    if (error.isEmpty()) {
-                        // A text size change can rebuild Settings meanwhile.
-                        if (settingsPage)
-                            settingsPage->clearPassword();
-                        setReviews({});
-                        pendingOffer = checkedAfterSync = false;
-                        ++choiceEpoch;
-                        positionFailed = false;
-                        promptDeferred = false;
-                        restart();
-                        refreshAccount();
-                    }
-                    setStatus(error.isEmpty() ? strings::get("kosync.signed_in") : error);
-                },
+                server, username, password, completeLogin,
                 [this](const QString &system) {
                     if (settingsPage)
                         settingsPage->setServerSystem(system);

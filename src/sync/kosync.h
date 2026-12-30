@@ -4,7 +4,9 @@
 #include "kosync_schedule.h"
 #include "kosync_transport.h"
 #include <QDateTime>
+#include <QTimer>
 #include <functional>
+#include <memory>
 
 namespace kobalt::kosync {
 enum class AnnotationChoice { Unset, Off, On };
@@ -12,6 +14,14 @@ enum class AnnotationResult { Failed, RequestFailed, Committed };
 QUrl serverUrl(const QString &text);
 QString loginError(const QString &server, const QString &username, const QString &password,
                    const HttpHeaders &headers = {});
+
+struct StorytellerCatalog
+{
+    QUrl url;
+    QByteArray authorization;
+};
+
+StorytellerCatalog readStorytellerCatalog(const QString &accountPath);
 // Pauses automatic syncs for the whole process, so a performance run never
 // reaches the network. The saved setting and manual syncs are unchanged.
 void pauseAutomatic(bool paused);
@@ -35,7 +45,7 @@ public:
 
     bool signedIn() const { return !key_.isEmpty(); }
 
-    bool busy() const { return transport_.busy(); }
+    bool busy() const { return transport_.busy() || devicePoll_.isActive(); }
 
     bool probingLogin() const { return transport_.probingLogin(); }
 
@@ -71,6 +81,8 @@ public:
 
     QString deviceId() const { return deviceId_; }
 
+    QString progressDeviceId() const;
+
     QString deviceName() const { return deviceName_.isEmpty() ? defaultDeviceName_ : deviceName_; }
 
     QString customDeviceName() const { return deviceName_; }
@@ -97,6 +109,10 @@ public:
     void login(const QString &server, const QString &username, const QString &password, Done done,
                ServerDetected detected = {}, ServerType type = ServerType::Automatic,
                Login login = Login::Direct, const HttpHeaders &headers = {});
+    using DeviceChallenge =
+            std::function<void(const QString &url, const QString &code, const QByteArray &qr)>;
+    void loginWithDevice(const QString &server, DeviceChallenge challenge, Done done,
+                         const HttpHeaders &headers = {});
     // Returns true if a probe started. A completed probe calls finished even
     // when the server is unknown. Cancellation discards both callbacks.
     bool detectSavedServer(ServerDetected detected, std::function<void()> finished = {});
@@ -157,10 +173,18 @@ public:
                    bool bookmarks = false);
     void pull(const QByteArray &document, std::function<void(Progress, QString)> done,
               bool retryTransient = true);
+    void pull(const QByteArray &document, const Metadata &metadata,
+              std::function<void(Progress, QString)> done, bool retryTransient = true);
     void push(const QByteArray &document, const Progress &progress, const Metadata &metadata,
               Done done, const Progress &remote = {});
 
 private:
+    void findStorytellerBook(const QByteArray &document, const Metadata &metadata, Done done);
+    void searchStorytellerBook(const QByteArray &document, const Metadata &metadata,
+                               const QStringList &terms, int index, Done done);
+    QUrl storytellerProgressUrl() const;
+    QByteArray matchedDocument_;
+    QString matchedBook_, matchedFormat_;
     void queueServerSystem();
     void loginAt(const QUrl &server, const QString &system, const QString &username,
                  const QString &password, Done done, ServerType type, bool probe, Login login,
@@ -194,6 +218,9 @@ private:
     AnnotationChoice annotationChoice_ = AnnotationChoice::Unset;
     bool manualExplanation_ = true;
     Schedule schedule_;
+    struct DeviceLogin;
+    void pollDeviceLogin(const std::shared_ptr<DeviceLogin> &login);
+    QTimer devicePoll_;
     detail::Transport transport_;
 };
 } // namespace kobalt::kosync
