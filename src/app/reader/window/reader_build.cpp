@@ -1869,6 +1869,7 @@ void Reader::checkForAutomaticUpdate()
 void Reader::buildSettings(QWidget *parent)
 {
     kobalt::reader::SettingsPanelInputs settingsInputs;
+    settingsInputs.exitApplication = services.lifecycle.exitApplication;
     settingsInputs.window = this;
     settingsInputs.providerIds = services.integrations.providerIds;
     settingsInputs.checkForUpdate = services.integrations.checkForUpdate;

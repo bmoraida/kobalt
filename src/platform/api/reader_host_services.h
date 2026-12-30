@@ -219,6 +219,8 @@ struct ReaderHardware
 struct ReaderLifecycle
 {
     std::function<void(bool visible, bool pageVisible)> readerVisible;
+    // Optional host action for leaving both the book and the standalone app.
+    std::function<void()> exitApplication;
     std::function<void(const QString &, bool)> sleepPrivacyChanged;
     // The host asks flushBeforeStandby before suspending an active reader,
     // or previews a device that does.
