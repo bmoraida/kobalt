@@ -1,6 +1,6 @@
 # Library
 
-The library is the starting screen on Android and in the desktop app.
+The library is the starting screen on Android, Kindle and the desktop app.
 
 ## Recent books
 
@@ -47,6 +47,8 @@ The reader checks the selected book again before closing. If it is unavailable o
 - On the Mac, File → Add Library Folder also adds a folder. The Folders screen pages long folder lists and the controls below them. Its arrows and hardware page buttons wrap between pages.
 
 - Choose **More > Settings** to change reader preferences without opening a book. Close Settings to save your changes and return to the Library. Sync account changes take effect immediately. Sleep and power-off previews use a sample cover and reading progress. On Kobo, Page and Overlay use the cover instead of capturing Library Settings while it is open. Open a book to sync its progress, reset its text settings, hide it during sleep or move a sleep status for that book only.
+- On Kindle, Add folder scans the selected storage folder and its subfolders. Open a single book adds one EPUB and opens it. The header has Dark mode and Wi-Fi switches, divided like Search and More, and the cover views show author and series. Long-press a book and choose **Delete book** to remove the file while keeping its saved reading progress and annotations.
+  - **More → Storyteller** opens the catalog for the account saved under **Settings → Sync** and shows EPUB downloads. Without a Storyteller account, it opens a sign-in page instead, so a device with no books can sign in and download its first one. Enter the server address, then choose **Storyteller QR sign-in…** or enter a username and password and choose **Sign in**. The reader uses the same account for progress sync. Storyteller's readaloud editions, which carry the audiobook, are left out. A section that lists only books shows them as a grid of covers, at the Library's cover size, and loads further books when its last page is shown. Tapping a book opens its page with the cover, title, author and description, when the catalog sends them, and a Download row. Once the book is in the download folder the row becomes **Start reading**, which leaves the catalog and opens the book. A book whose file is already in the download folder shows **Downloaded** in the list and on its page and isn't downloaded again. Delete or move the file to download it again. If the Library can't read a downloaded book, a notice says so. A long description has its own pager.
 
 - The header shows Library and the number of books, with Search and More cells.
   - The Library is the root screen and has no Back cell. Below it, the sort caption opens the sort and filter choices, and three cells switch between the views: Home, List and Cover grid.
@@ -69,7 +71,7 @@ The reader checks the selected book again before closing. If it is unavailable o
 - Each view shares the space a page cannot use equally above, between and below its rows, so pages look the same on every screen size.
 
 - Tap a book to open it; a pressed cover gets a heavy frame and a pressed row turns gray.
-  - Long-press a book for Cancel sync or Start reading. For local books, the menu also offers Mark as finished, Mark as unread and Remove from library. For Kobo and Tolino books listed in My Books, use My Books to change their status or remove them.
+  - Long-press a book for Cancel sync or Start reading. For local books, the menu also offers Mark as finished, Mark as unread and Remove from library. For Kobo and Tolino books listed in My Books, use My Books to change their status or remove them. Long-press a book and choose About this book to see its cover, title, author and the description stored in the EPUB.
   - Mark as unread returns a book to Not started, clears its book-specific settings and restarts it at the beginning. Bookmarks and annotations stay saved. On its next opening, the book uses the current text defaults, including inherited settings when enabled.
   - On Kobo, marking a book unread in Nickel also clears Kobalt’s saved settings and position when it is next opened. The removal question names the book.
   - It does not delete a book file in a folder, and the book comes back when the folder is scanned again. On Android, removing a book opened on its own deletes Kobalt's copy of it. Reading progress stays on the device.

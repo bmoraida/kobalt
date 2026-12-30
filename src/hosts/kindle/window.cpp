@@ -1,5 +1,7 @@
 #include "window.h"
 #include "services.h"
+#include "sleep_wallpapers.h"
+#include "library_tools.h"
 #include "device.h"
 #include "network.h"
 #include "pointer_cancellation.h"
@@ -97,10 +99,14 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                             restartAfterUpdate(std::move(cancel));
                         })
                       : readerota::Restart{})),
+      wallpapers(std::make_shared<SleepWallpapers>(
+              QFileInfo(paths.directory).dir().filePath(QStringLiteral("sleep-wallpapers.json")),
+              QStringLiteral("/mnt/us/kobalt-wallpapers"))),
       controller(
               paths, std::move(fonts), std::move(placeholder),
               [this, exports = paths.directory + QStringLiteral("/exports")] {
                   auto services = host;
+                  services.lifecycle.sleepWallpaperDirectories = wallpapers->directories();
                   services.integrations.checkForUpdate = check;
                   services.integrations.updateWifiConnected = wifiConnected;
 #ifdef KOBALT_DEVICE_EVAL
@@ -127,10 +133,14 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     setWindowTitle(QStringLiteral("Kobalt"));
     controller.setDocumentCacheDirectory(paths.documentCache());
     controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
+    controller.setOpeningResources([](OpenRequest &request) { request.needSyncEdition = true; });
     new PointerCancellation(this);
     setObjectName("kindleWindow");
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    // The first-generation Colorsoft bezel covers the last framebuffer rows.
+    if (qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE") == "colorsoft300")
+        bottomInset = qMax(1, qRound(12 / devicePixelRatioF()));
+    layout->setContentsMargins(0, 0, 0, bottomInset);
     layout->setSpacing(0);
     stack = new QStackedWidget(this);
     layout->addWidget(stack, 1);
@@ -148,6 +158,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     retirementView->hide();
     connect(device.get(), &Device::sleepingChanged, this, &Window::sleepingChanged);
     connect(device.get(), &Device::sleepFrameChanged, this, &Window::updateSleepView);
+    connect(wallpapers.get(), &SleepWallpapers::prepared, this, [this] {
+        if (std::exchange(wallpaperAwaited, false))
+            updateSleepView();
+    });
     connect(device.get(), &Device::usbRequested, this, [this] {
         exitReason = ReaderLifecycleController::CloseReason::Usb;
         interruptClose();
@@ -180,6 +194,11 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         start->setUpdates(check);
     start->setLibraryExitAction([this] { close(); });
     start->setKeyboardFactory(host.integrations.keyboard);
+    const auto storageRoot =
+            QFileInfo(QStringLiteral("/mnt/us")).isDir() ? QStringLiteral("/mnt/us") : libraryRoot;
+    libraryTools = std::make_unique<LibraryTools>(*start, store, *wallpapers, *device, storageRoot,
+                                                  paths.directory, paths.syncAccount());
+    start->configureLibrary([this](library::LibraryView &view) { libraryTools->configure(view); });
     start->applyLibraryTheme(controller.preferences(), controller.fontInputs());
     canvas = new shell::WidgetCanvas(stack, QGraphicsItem::NoCache);
     canvas->setObjectName("kindleReaderCanvas");
@@ -313,6 +332,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     QTimer::singleShot(0, this, [this, available] {
         controller.prepareReaderControls(readerPixels());
+        prepareLibraryWallpaper();
         if (!available)
             start->showLibraryError(tr("Library folder %1 does not exist.").arg(libraryRoot));
     });
@@ -342,13 +362,28 @@ void Window::simulateBattery(int percent, bool charging)
 #endif
 QImage Window::librarySleepFrame() const
 {
+    if (const auto &image = wallpapers->image(); !image.isNull())
+        return image;
     return shell::librarySleepFrame(controller, store, size(), device->state().battery,
                                     QTime::currentTime().toString("HH:mm"), false);
+}
+
+void Window::prepareLibraryWallpaper()
+{
+    const auto display = qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE");
+    if (!size().isEmpty())
+        wallpapers->prepare(size(), display != "colorsoft300" && display != "scribecolor300");
 }
 
 void Window::updateSleepView()
 {
     if (!device->state().sleeping)
+        return;
+    // Leave the Library on screen until the first picture is decoded, rather
+    // than sleep on the small cover that would stand in for it.
+    wallpaperAwaited = stack->currentWidget() == start && wallpapers->pending()
+            && wallpapers->image().isNull();
+    if (wallpaperAwaited)
         return;
     if (windowHandle())
         ::kindle::requestSleepFrame(*windowHandle());
@@ -386,6 +421,7 @@ void Window::sleepingChanged(bool sleeping)
         updateSleepView();
     } else {
         standby.stop();
+        prepareLibraryWallpaper();
         if (windowHandle())
             ::kindle::wakeDisplay(*windowHandle());
         sleepView->hide();
@@ -459,8 +495,23 @@ void Window::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
     retirementView->setGeometry(rect());
+    if (!device->state().sleeping && stack->currentWidget() == start)
+        prepareLibraryWallpaper();
     sizeCanvas();
     updateSleepView();
+}
+
+void Window::paintEvent(QPaintEvent *event)
+{
+    QWidget::paintEvent(event);
+    if (!bottomInset)
+        return;
+    const auto *paper = controller.window() && stack->currentWidget() == canvas
+            ? static_cast<QWidget *>(controller.window())
+            : static_cast<QWidget *>(start);
+    QPainter painter(this);
+    painter.fillRect(0, height() - bottomInset, width(), bottomInset,
+                     paper->palette().color(QPalette::Window));
 }
 
 #ifdef KOBALT_DEVICE_EVAL

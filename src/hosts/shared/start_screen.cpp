@@ -145,6 +145,9 @@ void StartScreen::buildLibrary()
         };
         return settings;
     };
+    view->describeBook = [this](const QString &key, std::function<void(const QString &)> done) {
+        store.readDescription(key, std::move(done));
+    };
     view->settingsChanged = [this](const library::Settings &settings) {
         store.setSettings(settings);
     };
@@ -161,6 +164,8 @@ void StartScreen::buildLibrary()
     view->checkForUpdate = updateCheck;
     view->updatePreference = updatePreference;
     view->setKeyboardFactory(keyboard);
+    if (libraryConfiguration)
+        libraryConfiguration(*view);
     view->setProperty("kobalt_icon_style", property("kobalt_icon_style"));
     view->setProperty("kobalt_palette", property("kobalt_palette"));
     view->setProperty(ui::softerDividersProperty, ui::softerDividers(this));
@@ -307,6 +312,13 @@ void StartScreen::setLibraryExitAction(std::function<void()> action,
         view->exitToHome = exitDestination == Destination::Home;
         view->openPocketBookIntegration = openPocketBookIntegration;
     }
+}
+
+void StartScreen::configureLibrary(std::function<void(library::LibraryView &)> configure)
+{
+    libraryConfiguration = std::move(configure);
+    if (view && libraryConfiguration)
+        libraryConfiguration(*view);
 }
 
 library::LibraryView *StartScreen::library()

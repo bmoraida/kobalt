@@ -29,6 +29,8 @@ struct BookPreview
     Result result = Result::Unreadable;
     QString title, author, series;
     double seriesIndex = 0;
+    // The publisher's description, which may hold markup. Empty when the book has none.
+    QString description;
     QImage cover;
     QByteArray fingerprint;
 };

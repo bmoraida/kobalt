@@ -79,6 +79,7 @@ public:
     // saves them off the GUI thread. An empty check hides the update controls.
     void setUpdates(CheckForUpdate check);
     enum class Destination { Quit, Home };
+    void configureLibrary(std::function<void(library::LibraryView &)> configure);
     void setLibraryExitAction(std::function<void()> action,
                               std::function<void()> openIntegration = {},
                               Destination destination = Destination::Quit);
@@ -152,6 +153,7 @@ private:
     KeyboardFactory keyboard;
     std::function<void()> libraryExitAction, openPocketBookIntegration;
     Destination exitDestination = Destination::Quit;
+    std::function<void(library::LibraryView &)> libraryConfiguration;
     CheckForUpdate updateCheck;
     UpdateChannelPreference updatePreference;
 

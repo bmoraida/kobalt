@@ -210,17 +210,29 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             book.percent = known->percent;
             book.finished = known->finished;
             book.mark = known->mark;
+            if (book.folder.isEmpty())
+                book.folder = known->folder;
         } else
             book.added = now();
         data.books.insert(book.key, book);
+        if (runningImports.contains(book.key) && !book.hidden)
+            completedImports.insert(book.key);
         readCount += !book.hidden;
         touchBook(book.key, change);
     };
     scanner.finished = [this] {
+        const auto batch = std::exchange(runningImports, {});
+        const auto completed = std::exchange(completedImports, {});
         if (std::exchange(rescan, false))
             scan();
-        else if (changed)
+        if (!scanning() && !pendingImports.isEmpty())
+            startImports();
+        else if (!scanning() && changed)
             changed(Change::Scan);
+        for (auto it = batch.constBegin(); it != batch.constEnd(); ++it)
+            for (const auto &done : it.value())
+                if (done)
+                    done(completed.contains(it.key()));
     };
 }
 
@@ -377,6 +389,74 @@ void Store::scan(bool onOpen)
 void Store::addFolder(const Folder &folder)
 {
     addFolders({ folder });
+}
+
+namespace {
+class DescriptionReader final : public QRunnable
+{
+public:
+    std::shared_ptr<Source> source;
+    Entry entry;
+    QPointer<Store> owner;
+    std::function<void(const QString &)> done;
+
+    void run() override
+    {
+        QString text;
+        if (auto device = source->open(entry))
+            // The cover is not wanted here, so it is decoded as small as it goes.
+            text = readBookMetadata(*device, entry.name, QSize(16, 24)).description;
+        const auto guard = owner;
+        const auto call = done;
+        if (!guard)
+            return;
+        qt::invoke(guard.data(), [guard, call, text] {
+            if (guard)
+                call(text);
+        });
+    }
+};
+} // namespace
+
+void Store::readDescription(const QString &key, std::function<void(const QString &)> done)
+{
+    const auto book = data.books.constFind(key);
+    if (book == data.books.constEnd() || !done)
+        return;
+    auto *reader = new DescriptionReader;
+    reader->source = scanner.bookSource();
+    reader->entry = { book->key, book->folder, book->name, book->size, book->modified };
+    reader->owner = this;
+    reader->done = std::move(done);
+    QThreadPool::globalInstance()->start(reader);
+}
+
+void Store::importBook(const QString &path, std::function<void(bool)> done)
+{
+    if (!ready) {
+        if (done)
+            done(false);
+        return;
+    }
+    const auto key = QFileInfo(path).absoluteFilePath();
+    if (runningImports.contains(key)) {
+        runningImports[key].append(std::move(done));
+        return;
+    }
+    pendingImports[key].append(std::move(done));
+    if (!scanning())
+        startImports();
+}
+
+void Store::startImports()
+{
+    runningImports = std::exchange(pendingImports, {});
+    editedBooks.clear();
+    removedFolders.clear();
+    readCount = 0;
+    scanner.start(data, {}, runningImports.keys());
+    if (changed)
+        changed(Change::Scan);
 }
 
 void Store::addFolders(const QVector<Folder> &folders)

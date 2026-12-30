@@ -236,6 +236,8 @@ void KindleWindowTests::updateFromSettings()
 {
     QFETCH(QString, action);
     show();
+    // A late startup report from the device would wake it again during the sleep case.
+    QTRY_VERIFY(window->deviceInitialized());
     auto *start = window->findChild<shell::StartScreen *>();
     QVERIFY(start && start->library());
     auto *view = start->library();

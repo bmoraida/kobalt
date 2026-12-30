@@ -10,6 +10,9 @@
 #include "sort_sheet.h"
 #include "folder_page.h"
 #include "ui/controls/buttons/cell_button.h"
+#include "ui/controls/indicators/wifi_indicator.h"
+#include "library_host_page.h"
+#include "app/messages/device_login_message.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/loading.h"
 #include "ui/controls/paging.h"
@@ -219,6 +222,7 @@ LibraryView::~LibraryView()
 
 void LibraryView::setKeyboardFactory(KeyboardFactory factory)
 {
+    hostKeyboardFactory = factory;
     keyboard = factory ? factory(this, query) : nullptr;
     if (!keyboard)
         return;
@@ -368,9 +372,19 @@ QImage LibraryView::cachedCover(const QString &key, bool readFile) const
     return pages->cachedCover(*book, readFile);
 }
 
+void LibraryView::setReaderPreferences(const QJsonObject &preferences)
+{
+    savedPreferences = preferences;
+    preferencesRead = true;
+    if (hostWifi)
+        arrange();
+}
+
 void LibraryView::setDark(bool value)
 {
     dark = value;
+    if (hostDark)
+        hostDark->setChecked(value);
     applyLibraryPalette(this, dark);
 }
 
@@ -455,7 +469,29 @@ void LibraryView::prepareForSleep()
         general->prepareForSleep();
 }
 
+void LibraryView::showDeviceLogin(const QString &url, const QString &code, const QByteArray &svg,
+                                  std::function<void()> cancelled)
+{
+    closeOverlay();
+    auto *dialog = deviceLoginMessage(this, url, code, svg);
+    overlay = dialog;
+    const auto cancel = [this, dialog, cancelled = std::move(cancelled)] {
+        if (overlay != dialog)
+            return;
+        closeOverlay();
+        cancelled();
+    };
+    dialog->dismissed = cancel;
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, cancel);
+    setDark(dark);
+    dialog->setGeometry(rect());
+    dialog->show();
+    dialog->raise();
+    dialog->primaryButton()->setFocus();
+}
+
 void LibraryView::pageButton(int direction)
+
 {
     if (!isVisible() || !isEnabled() || overlay || (sortSheet && sortSheet->isVisible()))
         return;
@@ -465,6 +501,10 @@ void LibraryView::pageButton(int direction)
     }
     if (general) {
         general->pageButton(direction);
+        return;
+    }
+    if (hostPage && hostPage->isVisible()) {
+        hostPage->pageButton(direction);
         return;
     }
     ui::turnVisiblePageControl(
@@ -480,6 +520,10 @@ bool LibraryView::dismiss()
     }
     if (general) {
         general->dismiss();
+        return true;
+    }
+    if (hostPage && hostPage->isVisible()) {
+        hostPage->goBack();
         return true;
     }
     if (folderPage && folderPage->isVisible()) {
@@ -511,6 +555,9 @@ void LibraryView::dismissOverlay()
 
 void LibraryView::closeOverlay()
 {
+    if (hostKeyboard)
+        hostKeyboard->hide();
+    hostKeyboard.reset();
     noticeAcknowledged = {};
     if (sortSheet && sortSheet->isVisible())
         sortSheet->hide();
@@ -521,6 +568,192 @@ void LibraryView::closeOverlay()
         overlay->deleteLater();
         overlay = nullptr;
     }
+}
+
+void LibraryView::setHostActions(QVector<HostAction> actions)
+{
+    if (moreSheet) {
+        moreSheet->hide();
+        moreSheet->deleteLater();
+        moreSheet = nullptr;
+    }
+    hostActions = std::move(actions);
+}
+
+void LibraryView::showHostPage(const QString &title, const QVector<HostAction> &actions,
+                               std::function<void()> back, bool keepPage)
+{
+    closeOverlay();
+    if (!hostPage)
+        hostPage = new HostPage(this);
+    hostPage->setGeometry(rect());
+    hostPage->present(title, actions, std::move(back), keepPage);
+    hostPage->show();
+    hostPage->raise();
+    setDark(dark);
+}
+
+void LibraryView::showHostBook(const QString &heading, const HostBook &book,
+                               const HostAction &action, std::function<void()> back, bool keepPage)
+{
+    closeOverlay();
+    if (!hostPage)
+        hostPage = new HostPage(this);
+    hostPage->setGeometry(rect());
+    hostPage->presentBook(heading, book, action, std::move(back), keepPage);
+    hostPage->show();
+    hostPage->raise();
+    setDark(dark);
+}
+
+void LibraryView::showHostGrid(const QString &title, const QVector<HostAction> &actions,
+                               const HostGrid &grid, std::function<void()> back, bool keepPage)
+{
+    closeOverlay();
+    if (!hostPage)
+        hostPage = new HostPage(this);
+    hostPage->setGeometry(rect());
+    hostPage->presentGrid(title, actions, grid, index.settings.coverSize, std::move(back),
+                          keepPage);
+    hostPage->show();
+    hostPage->raise();
+    setDark(dark);
+}
+
+void LibraryView::setHostCover(int index, const QImage &cover)
+{
+    if (hostPage)
+        hostPage->setGridCover(index, cover);
+}
+
+QImage LibraryView::hostCover(int index) const
+{
+    return hostPage ? hostPage->gridCover(index) : QImage();
+}
+
+void LibraryView::showBookAbout(const QString &key)
+{
+    const auto found = index.books.constFind(key);
+    if (found == index.books.constEnd() || !describeBook)
+        return;
+    const auto request = ++aboutRequest;
+    describeBook(key, [guard = QPointer<LibraryView>(this), key, request](const QString &text) {
+        if (!guard || request != guard->aboutRequest)
+            return;
+        const auto found = guard->index.books.constFind(key);
+        if (found == guard->index.books.constEnd())
+            return;
+        const auto &book = found.value();
+        HostAction open{ strings::get(book.status() == Status::New ? "library.start_reading"
+                                                                   : "library.continue_reading"),
+                         {},
+                         "libraryBookAboutOpen",
+                         [guard, key] {
+                             if (!guard)
+                                 return;
+                             guard->closeHostPage();
+                             if (guard->openBook)
+                                 guard->openBook(key);
+                         } };
+        guard->showHostBook(
+                strings::get("library.about_book"),
+                { book.displayTitle(), book.author,
+                  text.isEmpty() ? strings::get("library.no_description") : text,
+                  book.cover.isEmpty() ? QImage() : QImage(guard->coverPath(book.cover)) },
+                open,
+                [guard] {
+                    if (guard)
+                        guard->closeHostPage();
+                },
+                false);
+    });
+}
+
+void LibraryView::closeHostPage()
+{
+    ++aboutRequest;
+    if (hostPage)
+        hostPage->hide();
+}
+
+void LibraryView::addHostToggles(std::function<void(bool)> darkChanged,
+                                 std::function<void()> wifiChanged)
+{
+    hostDark = new ui::CellButton(ui::ControlIcon::Moon, this);
+    hostDark->setObjectName("libraryDarkMode");
+    hostDark->setAccessibleName(strings::get("library.dark_mode"));
+    hostDark->setCheckable(true);
+    hostDark->setChecked(dark);
+    // Divided from its neighbours as Search and More are.
+    hostDark->setRule(Qt::LeftEdge);
+    connect(hostDark, &QPushButton::clicked, this, std::move(darkChanged));
+    hostWifi = new ui::WifiIndicator(this);
+    hostWifi->setObjectName("libraryWifi");
+    hostWifi->setAccessibleName(strings::get("features.wifi_switch"));
+    hostWifi->setToggle([wifiChanged = std::move(wifiChanged)](bool) { wifiChanged(); });
+    arrange();
+}
+
+void LibraryView::setHostWifi(bool enabled, bool connected, int strength)
+{
+    if (hostWifi)
+        hostWifi->setStatus(enabled, connected, strength);
+}
+
+void LibraryView::showCoverLabels()
+{
+    pages->showCoverLabels();
+}
+
+void LibraryView::editHostText(const QString &title, const QString &value, bool secret,
+                               std::function<void(QString)> submit)
+{
+    closeOverlay();
+    auto *dialog = new ui::ChoiceModal(this, { {}, title, {} },
+                                       { strings::get("common.cancel"), "libraryHostEditCancel" },
+                                       { strings::get("common.ok"), "libraryHostEditSave" });
+    overlay = dialog;
+    dialog->setObjectName("libraryHostEditor");
+    dialog->setDimmed(true);
+    dialog->dismissed = [this] { closeOverlay(); };
+    auto *editor = new ui::TextField(dialog->card());
+    editor->setObjectName("libraryHostInput");
+    editor->setAccessibleName(title);
+    editor->setMinimumHeight(chrome::actionHeight);
+    editor->setMaxLength(secret ? 8192 : 2048);
+    editor->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase
+                                | (secret ? Qt::ImhSensitiveData : Qt::ImhNone));
+    editor->setEchoMode(secret ? QLineEdit::Password : QLineEdit::Normal);
+    editor->setText(value);
+    dialog->card()->rows()->insertWidget(1, editor);
+    dialog->setGeometry(rect());
+    dialog->setCardArea(QRect(0, 0, width(), height() / 2));
+    const auto finish = [this, dialog, editor, submit] {
+        const auto text = editor->text();
+        QTimer::singleShot(0, dialog, [this, dialog, submit, text] {
+            if (overlay != dialog)
+                return;
+            closeOverlay();
+            submit(text);
+        });
+    };
+    connect(dialog->primaryButton(), &QPushButton::clicked, dialog, finish);
+    connect(dialog->secondaryButton(), &QPushButton::clicked, this, &LibraryView::closeOverlay);
+    connect(editor, &QLineEdit::returnPressed, dialog, finish);
+    dialog->setFocusProxy(editor);
+    dialog->fitCard();
+    dialog->show();
+    dialog->raise();
+    setDark(dark);
+    if (hostKeyboardFactory) {
+        hostKeyboard = hostKeyboardFactory(this, editor);
+        if (hostKeyboard) {
+            hostKeyboard->setSubmitText(strings::get("common.ok"));
+            hostKeyboard->submitted = finish;
+            hostKeyboard->show();
+        }
+    }
+    editor->setFocus();
 }
 
 void LibraryView::applySettings(const Settings &settings)
@@ -621,6 +854,24 @@ void LibraryView::arrange()
     x -= chrome::cellWidth;
     (searching ? static_cast<QWidget *>(closeSearch) : static_cast<QWidget *>(search))
             ->setGeometry(x, 0, chrome::cellWidth, bar);
+    if (hostDark) {
+        hostDark->setVisible(!searching);
+        if (!searching) {
+            x -= chrome::cellWidth;
+            hostDark->setGeometry(x, 0, chrome::cellWidth, bar);
+        }
+    }
+    if (hostWifi) {
+        const bool shown = !searching && features::enabled(savedPreferences, features::WifiSwitch);
+        hostWifi->setVisible(shown);
+        wifiLeft = -1;
+        if (shown) {
+            x -= chrome::cellWidth;
+            wifiLeft = x;
+            hostWifi->move(x + (chrome::cellWidth - hostWifi->width()) / 2,
+                           (bar - hostWifi->height()) / 2);
+        }
+    }
     if (!matches->isHidden()) {
         const int label = qMin(x / 2, matches->sizeHint().width());
         x -= label + chrome::inset;
@@ -661,6 +912,8 @@ void LibraryView::arrange()
         wordList->setGeometry(rect());
         wordPage->setGeometry(rect());
     }
+    if (hostPage)
+        hostPage->setGeometry(rect());
     if (overlay)
         overlay->setGeometry(rect());
 }
@@ -701,12 +954,16 @@ void LibraryView::resizeEvent(QResizeEvent *)
     rebuild(true);
     if (keyboard)
         keyboard->place();
+    if (hostKeyboard)
+        hostKeyboard->place();
 }
 
 void LibraryView::hideEvent(QHideEvent *event)
 {
     if (keyboard)
         keyboard->hide();
+    if (hostKeyboard)
+        hostKeyboard->hide();
     ui::Panel::hideEvent(event);
 }
 
@@ -724,9 +981,16 @@ void LibraryView::paintEvent(QPaintEvent *event)
     if (searching)
         return;
     const int bar = chrome::actionHeight - chrome::heavyRule;
+    // The Wi-Fi indicator is not a cell button, so its divider is drawn here.
+    if (hostWifi && hostDark && hostWifi->isVisible() && wifiLeft >= 0)
+        ui::paintEdges(painter, QRect(wifiLeft, 0, chrome::cellWidth, bar), ui::Edges(Qt::LeftEdge),
+                       hostDark->palette().color(QPalette::Mid));
     const int left = chrome::inset;
     // Search and More take the right of the header.
-    const int right = width() - 2 * chrome::cellWidth - chrome::inset;
+    const int right = width()
+            - (2 + int(hostDark && hostDark->isVisible()) + int(hostWifi && hostWifi->isVisible()))
+                    * chrome::cellWidth
+            - chrome::inset;
     auto titleFont = ui::brandFont(chrome::titleText);
     painter.setFont(titleFont);
     painter.setPen(ink);
@@ -801,6 +1065,14 @@ void LibraryView::showBookMenu(const QString &key)
     if (book.nativeId.isEmpty())
         items.append(ui::actionItem(strings::get("library.remove_book"), "libraryBookMenuRemove",
                                     ui::ControlIcon::Trash, [this, key] { confirmRemove(key); }));
+    if (book.nativeId.isEmpty() && deleteBook)
+        items.append(ui::actionItem(strings::get("library.delete_book"), "libraryBookMenuDelete",
+                                    ui::ControlIcon::Trash,
+                                    [this, key] { confirmRemove(key, true); }));
+    // Last, so the other entries keep their places on a short screen.
+    if (describeBook)
+        items.append(ui::actionItem(strings::get("library.about_book"), "libraryBookMenuAbout",
+                                    ui::ControlIcon::About, [this, key] { showBookAbout(key); }));
     showMenu(new ui::ActionMenu(this, header, items), "libraryBookMenu");
 }
 
@@ -820,7 +1092,7 @@ void LibraryView::showMenu(ui::ActionMenu *menu, const char *name)
     menu->setFocus();
 }
 
-void LibraryView::confirmRemove(const QString &key)
+void LibraryView::confirmRemove(const QString &key, bool deleteFile)
 {
     closeOverlay();
     if (!index.books.contains(key))
@@ -831,11 +1103,17 @@ void LibraryView::confirmRemove(const QString &key)
                                     : strings::key("library.remove_single_book_description"))
             : strings::key("library.remove_book_description");
     const auto title = book.displayTitle();
-    const auto question = strings::get("library.remove_book_title");
-    auto *modal =
-            new ui::ChoiceModal(this, { strings::get(descriptionKey), question.arg(title), {} },
-                                { strings::get("common.cancel"), "libraryRemoveCancel" },
-                                { strings::get("library.remove"), "libraryRemoveConfirm" });
+    const auto question =
+            strings::get(deleteFile ? "library.delete_book_title" : "library.remove_book_title");
+    auto *modal = new ui::ChoiceModal(
+            this,
+            { deleteFile ? strings::get("library.delete_book_description").arg(book.displayTitle())
+                         : strings::get(descriptionKey),
+              question.arg(title),
+              {} },
+            { strings::get("common.cancel"), "libraryRemoveCancel" },
+            { strings::get(deleteFile ? "library.delete" : "library.remove"),
+              "libraryRemoveConfirm" });
     // The heading cannot be paged. Shorten only the book title if the card
     // still overflows after using the extra width in landscape.
     modal->resized = [modal, title, question] {
@@ -848,9 +1126,11 @@ void LibraryView::confirmRemove(const QString &key)
     };
     overlay = modal;
     connect(modal->secondaryButton(), &QPushButton::clicked, this, &LibraryView::closeOverlay);
-    connect(modal->primaryButton(), &QPushButton::clicked, this, [this, key] {
+    connect(modal->primaryButton(), &QPushButton::clicked, this, [this, key, deleteFile] {
         closeOverlay();
-        if (removeBook)
+        if (deleteFile && deleteBook)
+            deleteBook(key);
+        else if (removeBook)
             removeBook(key);
     });
     modal->dismissed = [this] { closeOverlay(); };
@@ -906,6 +1186,9 @@ void LibraryView::showMoreSheet()
             items.append(ui::actionItem(
                     strings::get("library.my_words"), "libraryMoreWords", ui::ControlIcon::Note,
                     [this] { showWords(); }, true));
+        for (const auto &action : hostActions)
+            items.append(ui::actionItem(action.title, action.name, ui::ControlIcon::Folders,
+                                        action.run, true));
         if (chooseResourceFolder)
             items.append(ui::actionItem(
                     strings::get("library.resource_folders"), "libraryMoreResourceFolders",

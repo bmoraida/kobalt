@@ -7,7 +7,9 @@ add_executable(kobalt-kindle-window-tests
     "${kindle_host}/properties.cpp" "${kindle_host}/properties.h" "${kindle_host}/services.cpp"
     "${KOBALT_ROOT}/src/hosts/shared/updates/ota.cpp"
     "${KOBALT_ROOT}/src/hosts/shared/updates/updates.cpp"
-    "${kindle_host}/window.cpp" "${kindle_host}/window.h")
+    "${kindle_host}/window.cpp" "${kindle_host}/window.h"
+    "${kindle_host}/library_tools.cpp" "${kindle_host}/sleep_wallpapers.cpp"
+    "${kindle_host}/sleep_wallpapers.h")
 set_target_properties(kobalt-kindle-window-tests PROPERTIES AUTOMOC ON)
 target_link_libraries(kobalt-kindle-window-tests PRIVATE kobalt-desktop kobalt-core kobalt-reader-inputs
     Qt6::Test Qt6::GuiPrivate)
