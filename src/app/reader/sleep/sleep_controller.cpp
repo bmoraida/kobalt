@@ -13,7 +13,10 @@
 #include "render/sleep_paint.h"
 #include "support/strings.h"
 #include <QDateTime>
+#include <QGuiApplication>
 #include <QLabel>
+#include <QScreen>
+#include <algorithm>
 #include <QPixmap>
 #include <utility>
 
@@ -137,6 +140,8 @@ void SleepController::prepareWallpapers()
         sleepWallpaper = {};
     if (!offWants)
         sleepOffWallpaper = sleepWallpaper;
+    sleepWallpaperPending =
+            (sleepWants && sleepWallpaper.isNull()) || (offWants && sleepOffWallpaper.isNull());
     if (!choosing && !sleepWants && !offWants)
         return;
     QStringList wanted;
@@ -144,14 +149,18 @@ void SleepController::prepareWallpapers()
         wanted.append(custom.sleep.wallpaper);
     if (offWants)
         wanted.append(custom.off.wallpaper);
-    const QSize screen = page->size();
-    const int side = qMax(screen.width(), screen.height());
+    // A book that is still opening has a page that is not laid out yet. Its
+    // size alone would decode a tiny picture, so never go below the screen.
+    const auto *display = QGuiApplication::primaryScreen();
+    const QSize screen = display->size() * display->devicePixelRatio();
+    const int side = std::max({ page->width(), page->height(), screen.width(), screen.height() });
     const QPointer<SleepController> guard(this);
     session->sleepWallpapers(
             sources.wallpapers, wanted, QSize(side, side),
             [guard, request, sleepWants, offWants](QStringList names, QVector<QImage> images) {
                 if (!guard || guard->sleepWallpaperRequest != request)
                     return;
+                guard->sleepWallpaperPending = false;
                 guard->sleepWallpaperNames = std::move(names);
                 if (sleepWants)
                     guard->sleepWallpaper = images.value(0);

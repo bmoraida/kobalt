@@ -24,6 +24,8 @@
 #include "platform/api/reader_refresh.h"
 #include "platform/api/reader_root.h"
 #include "reading/appearance_settings.h"
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QDateTime>
 #include "settings/page_navigation.h"
 #include "render/page_refresh_regions.h"
@@ -369,6 +371,19 @@ void Reader::sleepReader(bool externalScreenVisible)
     if (cancelRecentBooks)
         cancelRecentBooks();
     hostLifecycle->cancelExit(BookLifecycleController::Cancellation::Sleep);
+    // Wait for a wallpaper that is still decoding, rather than sleep without it.
+    const QPointer<Reader> waiting(this);
+    const auto wakes = wakeCount;
+    QElapsedTimer decodeDeadline;
+    decodeDeadline.start();
+    while (sleepController->wallpaperPending() && decodeDeadline.elapsed() < 3000) {
+        QEventLoop wait;
+        QTimer::singleShot(100, &wait, &QEventLoop::quit);
+        connect(this, &QObject::destroyed, &wait, &QEventLoop::quit);
+        wait.exec(QEventLoop::ExcludeUserInputEvents);
+        if (!waiting || wakes != wakeCount || closing())
+            return;
+    }
     const bool color = hasColorDisplay();
     if (externalScreenVisible)
         sleepNeedsImageCleanup = true;
@@ -451,6 +466,7 @@ void Reader::sleepViewReady()
 
 void Reader::wakeReader()
 {
+    ++wakeCount;
     homePositionPending = false;
     wifiHeldBeforeSleep = false;
     sleepController->removePrivateFrame();

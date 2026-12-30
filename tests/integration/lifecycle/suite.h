@@ -150,6 +150,7 @@ private slots:
     void sleepPocketBookKeepsFirmwareArtwork();
     void sleepPrivateBookOverridesEveryDesign_data();
     void sleepPrivateBookOverridesEveryDesign();
+    void sleepWallpaperKeepsFullResolution();
     void sleepRandomStatusUntilWake_data();
     void sleepRandomStatusUntilWake();
     void sleepPowerOffWithoutCoverKeepsDesign_data();
