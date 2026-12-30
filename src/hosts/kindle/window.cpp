@@ -106,6 +106,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
               paths, std::move(fonts), std::move(placeholder),
               [this, exports = paths.directory + QStringLiteral("/exports")] {
                   auto services = host;
+                  services.lifecycle.exitApplication = [this] { close(); };
                   services.lifecycle.sleepWallpaperDirectories = wallpapers->directories();
                   services.integrations.checkForUpdate = check;
                   services.integrations.updateWifiConnected = wifiConnected;

@@ -536,6 +536,7 @@ void Reader::showSettingsPage(SettingsPage section)
         showZenSettings();
         break;
     case SettingsPage::Dictionaries:
+    case SettingsPage::Exit:
     case SettingsPage::About:
     case SettingsPage::PowerSavings:
     case SettingsPage::Battery:
