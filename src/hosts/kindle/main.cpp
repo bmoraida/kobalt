@@ -6,6 +6,7 @@
 #  include <QFile>
 #endif
 #include "dictionary.h"
+#include "system_fonts.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include "app/about/about_page.h"
@@ -314,6 +315,7 @@ int main(int argc, char **argv)
         }
     }
     auto fonts = engineFontInputs(assets, {}, profile + "/fonts");
+    fonts.sources.systemFiles = kindle::systemFontFiles();
     fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/us/fonts"));
     auto placeholder = interfaceFont.family();
     if (placeholder.isEmpty())
