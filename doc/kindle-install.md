@@ -41,6 +41,8 @@ Kobalt uses `.ttf` and `.otf` files from `fonts/` at the top level of the Kindle
 
 The font picker also offers supported reading fonts installed by the Kindle firmware, including Bookerly when it is available.
 
+On the first-generation Colorsoft, the Library and reader keep content 12 pixels above the bottom bezel.
+
 When you lock the Kindle from Kobalt’s Library, the selected sleep design uses the most recently opened book that has not been marked unread. A private book stays anonymous. Designs that need a reading page use the cached cover when available. A cover-only design with no eligible cover uses the plain Kobalt sleep screen.
 
 For a first test, check taps, page turns, a full refresh after closing a menu, brightness, warmth, battery, sleep and wake. Open and close a book several times, then exit to Kindle Home. Report the model, firmware, source revision from `Kobalt-build.json`, exact action and result. Remove private information before sharing logs from `kobalt/logs`.
@@ -62,6 +64,8 @@ If the offer asks you to reopen Kobalt yourself, choose **Exit Kobalt**, wait fo
 If the new reader fails before confirmation, Kobalt tries the previous reader once. If you are back at Kindle Home, open Kobalt again. Kobalt confirms the runtime before it updates the profile marker. If the marker write fails after confirmation, free space and start Kobalt again to retry the same runtime. If the book cannot open after confirmation, use the Library to open another book. The next ordinary launch does not repeat the update or the request to reopen that book. If the supervisor failed and left a lock, follow the recovery instructions below. After confirmation, do not downgrade a migrated profile. The second number in `kobalt/data/.reader-build` is the minimum build for that profile. Use USB for launcher changes.
 
 For a USB update, exit Kobalt and wait for Kindle Home first. Copy the full package, including `kobalt/launcher`, over the old installation and preserve `kobalt/data`. A runtime alone cannot enable downloads with an older launcher or supervisor. If you launch from the Kindle Library, also update `documents/Kobalt.sh`. The ZIP contains no profile and should not replace it. Keep the ZIP and build manifest together so you can identify the installed version.
+
+On Kindle models with KPM, hard-float or soft-float, the personal package is also available as a `.kpkg`. Use KPM from Kindle Home after exiting the reader. The package hooks preserve the profile and refuse changes while the Kindle launcher holds its run directory.
 
 To roll back, restore the previous runtime and its matching profile backup together. A newer profile is not guaranteed to work with an older build.
 
