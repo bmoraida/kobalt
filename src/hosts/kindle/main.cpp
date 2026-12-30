@@ -372,8 +372,13 @@ int main(int argc, char **argv)
 #endif
         const AboutPage about;
         const auto *platform = about.findChild<QLabel *>("aboutPlatform");
+#ifdef KOBALT_UNOFFICIAL_KINDLE_BUILD
+        const auto expected =
+                strings::get("about.unofficial_kindle_platform").arg(QT_VERSION >> 16);
+#else
         const auto expected =
                 strings::get("about.platform").arg(QT_VERSION >> 16).arg(QStringLiteral("Kindle"));
+#endif
         if (!platform || platform->text() != expected) {
             qCritical() << "Kindle About platform label is incorrect:"
                         << (platform ? platform->text() : QString());

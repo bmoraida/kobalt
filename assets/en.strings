@@ -190,6 +190,8 @@
 "kosync.wifi_wake_picture" = "Turn on Wi-Fi only long enough to sync.";
 "kosync.wifi_wake_outcome" = "Other devices stay up to date";
 "kosync.sync_now" = "Sync now";
+/* Arguments: %1 = server, %2 = username */
+/* Arguments: %1 = server, %2 = username */
 /* Arguments: %1 = sent, %2 = received, %3 = skipped */
 "kosync.manual_prompt" = "Would you like to sync progress with KOSync?";
 "kosync.manual_prompt_description" = "Syncs your reading progress only when you tap this button. Because automatic sync is off, Kobalt won't sync on open, close, sleep or wake. Future taps will sync immediately.";
@@ -2706,6 +2708,7 @@
 "library.delete_book_description" = "%1\n\nThe book file is deleted from this device and cannot be recovered. Bookmarks, highlights and reading progress are kept.";
 "library.delete" = "Delete";
 "library.delete_failed" = "The book file could not be deleted.";
+"about.unofficial_kindle_platform" = "Unofficial Kindle build · Fork of Kobalt (Qt %1)";
 "library.kindle_updates" = "Kindle updates";
 "library.kindle_update_instructions" = "Return to Kindle Home, then run the update through KPM.";
 "library.dark_mode_save_failed" = "Dark mode could not be saved.";

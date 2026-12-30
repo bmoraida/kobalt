@@ -125,6 +125,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
     - The selected word in the dictionary header keeps the book font.
 - About shows the version, Qt major version and platform. The next line shows the short Git hash followed by the build number when available. A `*` marks uncommitted changes. Nightly builds show the number only on this line. If Kobalt loaded additional providers, About lists their IDs under Providers above Acknowledgments. Built-in providers do not appear in the list.
   - The platform line uses Kindle and PocketBook for their dedicated builds.
+  - Personal Kindle builds identify themselves as a fork of Kobalt.
 
 ## Settings dialogs and formatting
 
