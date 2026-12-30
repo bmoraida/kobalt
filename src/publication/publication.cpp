@@ -139,7 +139,7 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
     QString identifierId, identifier;
     QByteArray adobeKey;
     const QRegularExpression adobeIdentifier(
-            "^(?:urn:uuid:)?(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$");
+            "^(?:(?:urn:)?uuid:)?(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$");
     const QRegularExpression propertySeparator("\\s+");
     int matchingIdentifiers = 0, depth = 0, metadataDepth = -1, manifestDepth = -1, spineDepth = -1;
     QSet<QString> ids, paths, contentIds;
@@ -194,7 +194,8 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
             // unique identifier. CREngine checks every metadata identifier.
             if (adobeKey.isEmpty() && adobeIdentifier.match(text.trimmed()).hasMatch()) {
                 auto uuid = text.trimmed();
-                uuid.remove(QStringLiteral("urn:uuid:"));
+                // Calibre also writes the identifier as "uuid:" without "urn:".
+                uuid.remove(QRegularExpression("^(?:urn:)?uuid:"));
                 uuid.remove('-');
                 adobeKey = QByteArray::fromHex(uuid.toLatin1());
             }
