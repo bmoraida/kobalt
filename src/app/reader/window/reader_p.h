@@ -225,6 +225,7 @@ struct ReaderBookState
     // A progress check found the reader busy. refresh() repeats it once free.
     bool progressCheckDeferred = false;
     bool lifecycleHidden = false;
+    quint64 wakeCount = 0;
     bool wifiHeldBeforeSleep = false;
     ui::Panel *exitPaper = nullptr;
     bool sleepNeedsImageCleanup = true;
