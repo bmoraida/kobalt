@@ -26,7 +26,8 @@ class LibraryTools final : public QObject
 {
 public:
     LibraryTools(shell::StartScreen &screen, library::Store &store, SleepWallpapers &wallpapers,
-                 Device &device, QString storageRoot, QString profile, QString syncAccount);
+                 Device &device, QString storageRoot, QString profile, QString syncAccount,
+                 bool inAppUpdates);
     ~LibraryTools() override;
     void configure(library::LibraryView &view);
 
@@ -49,6 +50,7 @@ private:
     SleepWallpapers &wallpapers;
     Device &device;
     const QString storageRoot, syncAccount, profile;
+    const bool inAppUpdates;
     QNetworkAccessManager network;
     opds::Browser browser;
     storage::RecordWriter writes{ storage::RecordWriter::Delivery::All };

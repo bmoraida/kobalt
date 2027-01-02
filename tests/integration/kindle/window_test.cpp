@@ -72,6 +72,8 @@ private slots:
     void sleepDuringOpening();
     void sleepAndUsbExit_data();
     void sleepAndUsbExit();
+    void updateMenu_data();
+    void updateMenu();
     void updateFromSettings_data();
     void updateFromSettings();
     void updateSuccess_data();
@@ -83,7 +85,7 @@ private:
     QString book;
 
     QByteArray script(const QString &name, const QByteArray &body) const;
-    void show(bool waitForExposure = true);
+    void show(bool waitForExposure = true, const QUrl &feed = {});
     CheckForUpdate installUpdate(readerota::Restart restart = {});
     void startTransfer();
 
@@ -148,12 +150,12 @@ void KindleWindowTests::cleanup()
     qunsetenv("KOBALT_KINDLE_TEST_IPTABLES");
 }
 
-void KindleWindowTests::show(bool waitForExposure)
+void KindleWindowTests::show(bool waitForExposure, const QUrl &feed)
 {
     window = std::make_unique<kindle::Window>(storage::Paths{ directory->filePath("profile") },
                                               test::readerFonts(), test::readerPlaceholder(),
                                               directory->filePath("documents"),
-                                              readerota::Installation{}, QUrl{});
+                                              readerota::Installation{}, feed);
     window->resize(1072, 1448);
     window->show();
     window->startDeviceLifecycle();
@@ -470,6 +472,30 @@ CheckForUpdate KindleWindowTests::installUpdate(readerota::Restart restart)
               QCOMPARE(*renewals, 2);
           });
     return check;
+}
+
+void KindleWindowTests::updateMenu_data()
+{
+    QTest::addColumn<QUrl>("feed");
+    QTest::newRow("kpm") << QUrl();
+    QTest::newRow("in-app") << QUrl("https://example.invalid/release.json");
+}
+
+// The KPM instructions only appear in builds without an update feed.
+void KindleWindowTests::updateMenu()
+{
+    QFETCH(QUrl, feed);
+    show(true, feed);
+    auto *start = window->findChild<shell::StartScreen *>();
+    QVERIFY(start && start->library());
+    auto *view = start->library();
+    QTRY_VERIFY(view->isVisible());
+    auto *more = view->findChild<QAbstractButton *>("libraryMore");
+    QVERIFY(more);
+    more->click();
+    QVERIFY(view->findChild<QAbstractButton *>("libraryMoreWallpapers"));
+    QCOMPARE(view->findChild<QAbstractButton *>("libraryMoreKindleUpdates") != nullptr,
+             feed.isEmpty());
 }
 
 void KindleWindowTests::updateFromSettings_data()

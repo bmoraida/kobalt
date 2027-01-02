@@ -261,8 +261,9 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     start->setKeyboardFactory(host.integrations.keyboard);
     // A library override without the device storage keeps its pickers inside that folder.
     const auto toolsRoot = QFileInfo(storageRoot).isDir() ? storageRoot : libraryRoot;
-    libraryTools = std::make_unique<LibraryTools>(*start, store, *wallpapers, *device, toolsRoot,
-                                                  paths.directory, paths.syncAccount());
+    libraryTools =
+            std::make_unique<LibraryTools>(*start, store, *wallpapers, *device, toolsRoot,
+                                           paths.directory, paths.syncAccount(), bool(check));
     start->configureLibrary([this](library::LibraryView &view) { libraryTools->configure(view); });
     start->applyLibraryTheme(controller.preferences(), controller.fontInputs());
     canvas = new shell::WidgetCanvas(stack, QGraphicsItem::NoCache);

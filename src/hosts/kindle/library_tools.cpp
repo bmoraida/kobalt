@@ -48,7 +48,7 @@ Location listFolder(const QString &root, const QString &path, bool files)
 
 LibraryTools::LibraryTools(shell::StartScreen &screen, library::Store &store,
                            SleepWallpapers &wallpapers, Device &device, QString storageRoot,
-                           QString profile, QString syncAccount)
+                           QString profile, QString syncAccount, bool inAppUpdates)
     : screen(screen),
       store(store),
       wallpapers(wallpapers),
@@ -56,6 +56,7 @@ LibraryTools::LibraryTools(shell::StartScreen &screen, library::Store &store,
       storageRoot(std::move(storageRoot)),
       syncAccount(std::move(syncAccount)),
       profile(std::move(profile)),
+      inAppUpdates(inAppUpdates),
       browser(QFileInfo(this->profile).dir().filePath(QStringLiteral("opds.json")), &network)
 {
     connect(&browser, &opds::Browser::loading, this, [this] {
@@ -108,26 +109,28 @@ LibraryTools::~LibraryTools() = default;
 
 void LibraryTools::configure(library::LibraryView &view)
 {
-    view.setHostActions({
-            { strings::get("catalog.storyteller"),
-              {},
-              "libraryMoreStoryteller",
-              [this] { openCatalog(); } },
-            { strings::get("library.sleep_wallpapers"),
-              {},
-              "libraryMoreWallpapers",
-              [this] {
-                  const auto path = wallpapers.folder();
-                  pick(Picker::Wallpaper, QFileInfo(path).isDir() ? path : storageRoot);
-              } },
-            { strings::get("library.kindle_updates"),
-              {},
-              "libraryMoreKindleUpdates",
-              [this] {
-                  screen.library()->showNotice(strings::get("library.kindle_updates"),
-                                               strings::get("library.kindle_update_instructions"));
-              } },
-    });
+    QList<Action> actions{
+        { strings::get("catalog.storyteller"),
+          {},
+          "libraryMoreStoryteller",
+          [this] { openCatalog(); } },
+        { strings::get("library.sleep_wallpapers"),
+          {},
+          "libraryMoreWallpapers",
+          [this] {
+              const auto path = wallpapers.folder();
+              pick(Picker::Wallpaper, QFileInfo(path).isDir() ? path : storageRoot);
+          } },
+    };
+    // With an update feed, About -> Manage updates replaces the KPM instructions.
+    if (!inAppUpdates)
+        actions.append(
+                { strings::get("library.kindle_updates"), {}, "libraryMoreKindleUpdates", [this] {
+                     screen.library()->showNotice(
+                             strings::get("library.kindle_updates"),
+                             strings::get("library.kindle_update_instructions"));
+                 } });
+    view.setHostActions(std::move(actions));
     view.addFolder = [this] { pick(Picker::AddFolder, storageRoot); };
     view.openFile = [this] { pick(Picker::OpenBook, storageRoot); };
     view.deleteBook = [this](const QString &key) { deleteFile(key); };
