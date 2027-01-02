@@ -22,6 +22,8 @@ namespace {
 // Only accessed on the GUI thread. aboutToQuit drains any outstanding
 // operations before the application releases storage to the firmware.
 QSet<QThread *> workers;
+// A Wi-Fi prompt can finish after USB shutdown has cancelled the workers.
+quint64 cancellation = 0;
 
 template <typename Work, typename Done>
 void run(QWidget *host, const std::function<void()> &keepAwake, Work work, Done done)
@@ -210,16 +212,18 @@ void download(QWidget *window, const Installation &app, const QUrl &feed, const 
     // A background check may have borrowed Wi-Fi from a silent sync. Once
     // the reader accepts the offer, claim the connection before sync releases it.
     notice->connection = network();
-    notice->connection->prepare(true, [guard, app, feed, release, keepAwake, finished](bool ok) {
-        if (!guard || !ok) {
-            finished(false);
-            return;
-        }
-        run(
-                guard, keepAwake,
-                [app, feed, release, guard] { return transfer(app, feed, release, guard); },
-                finished);
-    });
+    notice->connection->prepare(
+            true,
+            [guard, app, feed, release, keepAwake, finished, started = cancellation](bool ok) {
+                if (!guard || !ok || started != cancellation) {
+                    finished(false);
+                    return;
+                }
+                run(
+                        guard, keepAwake,
+                        [app, feed, release, guard] { return transfer(app, feed, release, guard); },
+                        finished);
+            });
 }
 } // namespace
 
@@ -253,6 +257,7 @@ bool transferActive()
 
 void cancelTransfers()
 {
+    ++cancellation;
     for (auto *worker : workers)
         worker->requestInterruption();
 }
@@ -281,18 +286,24 @@ CheckForUpdate updater(QWidget *host, const Installation &app, const QUrl &feed,
                  {});
             return;
         }
+        // Each automatic check borrows independently, even if another check
+        // or a silent sync completes before this feed arrives.
+        auto borrowed = mode == UpdateCheckMode::Automatic ? std::shared_ptr<SyncNetwork>(network())
+                                                           : nullptr;
         const auto connected = [window, app, feed, channel, done, phase, restart, keepAwake,
-                                network, palette](bool ok) {
+                                borrowed, started = cancellation, network, palette](bool ok) {
             if (!window)
                 return;
-            if (!ok) {
+            if (!ok || started != cancellation) {
                 done(strings::get("about.update_failed"), {});
                 return;
             }
             run(
                     window, keepAwake, [feed] { return fetchFeed(feed); },
-                    [window, app, feed, channel, done, phase, restart, keepAwake, network,
-                     palette](const QByteArray &bytes) {
+                    [window, app, feed, channel, done, phase, restart, keepAwake, network, palette,
+                     borrowed](const QByteArray &bytes) {
+                        if (borrowed)
+                            borrowed->release();
                         if (!window)
                             return;
                         Release release;
@@ -315,7 +326,7 @@ CheckForUpdate updater(QWidget *host, const Installation &app, const QUrl &feed,
                     });
         };
         if (mode == UpdateCheckMode::Automatic)
-            connected(radio->connected());
+            connected(borrowed->borrowConnected());
         else
             radio->prepare(true, connected);
     };

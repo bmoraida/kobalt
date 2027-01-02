@@ -77,6 +77,15 @@ public:
         return !(radio->releasesPending && radio->restore) && radio->connected();
     }
 
+    bool borrowConnected() override
+    {
+        if (!connected())
+            return false;
+        if (!std::exchange(silent, true))
+            ++radio->silentUsers;
+        return true;
+    }
+
     void prepare(bool interactive, std::function<void(bool)> done) override
     {
         cancel();

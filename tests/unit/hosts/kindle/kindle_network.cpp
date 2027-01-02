@@ -82,9 +82,13 @@ int main(int argc, char **argv)
     write("linked", "1");
     prepare(*sync, false, true);
     require(sync->connected() && read("writes") == "1", "Wake failed to enable Wi-Fi");
+    auto update = networks.sync();
+    require(update->borrowConnected(), "Cannot borrow Wi-Fi for an automatic update check");
     write("fail-first-disable", "1");
     write("hold-disable", "1");
     sync->release();
+    require(update->connected(), "Silent sync queued a disconnect during the update check");
+    update->release();
     require(QTest::qWaitFor([] { return QFile::exists("disabling"); }, 3000),
             "Failed disable was not retried");
     require(!sync->connected() && read("enable") == "1",

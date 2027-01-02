@@ -10,6 +10,11 @@ class SyncNetwork
 public:
     virtual ~SyncNetwork() = default;
     virtual bool connected() const = 0;
+
+    // Borrow an existing link until release(), without starting a connection
+    // or taking over the user's Wi-Fi preference.
+    virtual bool borrowConnected() { return connected(); }
+
     virtual void prepare(bool interactive, std::function<void(bool)> finished) = 0;
     virtual void cancel() = 0;
 

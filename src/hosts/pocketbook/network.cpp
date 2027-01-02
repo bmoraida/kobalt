@@ -173,6 +173,18 @@ public:
 
     bool connected() const override { return pocketbook::connected(); }
 
+    bool borrowConnected() override
+    {
+        if (!connected())
+            return false;
+        if (auto shared = activeSilent.lock(); shared && !shared->restored && attempt != shared) {
+            release();
+            attempt = shared;
+            ++attempt->users;
+        }
+        return true;
+    }
+
     void prepare(bool interactive, Completion finished) override
     {
         cancel();

@@ -283,7 +283,7 @@ CheckForUpdate KindleWindowTests::installUpdate(readerota::Restart restart)
 void KindleWindowTests::updateFromSettings_data()
 {
     QTest::addColumn<QString>("action");
-    for (const char *action : { "save", "manual", "retry", "sleep", "usb" })
+    for (const char *action : { "save", "manual", "retry", "sleep", "usb", "pending-download" })
         QTest::newRow(action) << QString::fromLatin1(action);
 }
 
@@ -292,6 +292,58 @@ void KindleWindowTests::updateFromSettings()
 {
     QFETCH(QString, action);
     show();
+    if (action == "pending-download") {
+        struct Link
+        {
+            bool borrowed = false;
+            std::function<void(bool)> prepared;
+        };
+
+        struct Network final : SyncNetwork
+        {
+            explicit Network(std::shared_ptr<Link> link) : link(std::move(link)) { }
+
+            bool connected() const override { return true; }
+
+            bool borrowConnected() override
+            {
+                link->borrowed = true;
+                return true;
+            }
+
+            void release() override { link->borrowed = false; }
+
+            void prepare(bool interactive, std::function<void(bool)> done) override
+            {
+                QVERIFY(interactive);
+                link->prepared = std::move(done);
+            }
+
+            void cancel() override { }
+
+            std::shared_ptr<Link> link;
+        };
+
+        const auto link = std::make_shared<Link>();
+        const readerota::Installation running{ QDir(directory->path()), 1, 2, "a",
+                                               readerota::Target::Kindle };
+        const auto check = readerota::updater(
+                window.get(), running, QUrl("https://example.invalid/release.json"),
+                [link] { return std::make_unique<Network>(link); },
+                [this] { return window->palette(); });
+        check(UpdateChannel::Stable, UpdateCheckMode::Automatic,
+              [link](QString, std::function<void()> install) {
+                  QVERIFY(!link->borrowed);
+                  QVERIFY(install);
+                  install();
+              });
+        QVERIFY(link->borrowed);
+        QTRY_VERIFY(link->prepared);
+        readerota::cancelTransfers();
+        link->prepared(true);
+        QVERIFY(!readerota::transferActive());
+        return;
+    }
     // The bridge's initial active state must arrive before the simulated sleep event.
     if (action == "sleep")
         QTRY_VERIFY(window->deviceInitialized());

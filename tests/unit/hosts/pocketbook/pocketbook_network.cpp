@@ -311,10 +311,14 @@ int main(int argc, char **argv)
     watchdog.start(5000);
     wait.exec();
     require(called && other && !disconnects, "Wi-Fi is needed until both callers finish");
+    auto update = kobalt::pocketbook::network();
+    require(update->borrowConnected(), "Cannot borrow Wi-Fi for an automatic update check");
     sync->release();
     require(online && !disconnects, "First release cut off the second caller");
     dictionary->release();
     dictionary->release();
+    require(online && !disconnects, "Silent sync disconnected an update check");
+    update->release();
     require(!online && disconnects == 1, "Restore Wi-Fi exactly once");
     app.processEvents();
 
