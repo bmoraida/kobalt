@@ -9,7 +9,7 @@
 #include "platform/api/window_presentation.h"
 #include <QObject>
 #include <QPointer>
-#include "battery_tracker.h"
+#include "hosts/shared/battery_tracker.h"
 #include <functional>
 #include <memory>
 

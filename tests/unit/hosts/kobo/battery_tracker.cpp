@@ -1,6 +1,6 @@
-#include "hosts/kobo/common/battery_tracker.h"
+#include "hosts/shared/battery_tracker.h"
 #include "hosts/kobo/common/battery_gauge.h"
-#include "hosts/kobo/common/battery_history.h"
+#include "hosts/shared/battery_history.h"
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
 #include "support/diagnostics.h"
@@ -16,10 +16,10 @@
 #include <QTemporaryDir>
 
 namespace {
-using Tracker = kobalt::nickel::BatteryTracker;
+using Tracker = kobalt::BatteryTracker;
 using State = Tracker::State;
 using namespace kobalt;
-using History = nickel::BatteryHistory;
+using History = BatteryHistory;
 
 bool allow(const History::Operation &op)
 {

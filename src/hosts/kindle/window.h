@@ -2,6 +2,8 @@
 #include "hosts/shared/reader_lifecycle_controller.h"
 #include "library/library_store.h"
 #include "hosts/shared/updates/ota.h"
+#include "network.h"
+#include <QElapsedTimer>
 #include <QWidget>
 #ifdef KOBALT_DEVICE_EVAL
 #  include "tools/scenario/device.h"
@@ -17,6 +19,7 @@ class WidgetCanvas;
 } // namespace kobalt::shell
 
 namespace kobalt::kindle {
+class BatteryMonitor;
 class Device;
 class SleepWallpapers;
 class LibraryTools;
@@ -66,6 +69,9 @@ public:
 
     bool deviceFailed() const { return deviceFailure; }
 
+    // After the event loop ends, when no window takes input.
+    void saveBatteryHistory();
+
     bool libraryContains(const QString &path) const;
     void setPreview(bool enabled);
     void startDeviceLifecycle();
@@ -98,6 +104,7 @@ protected:
 
 private:
     std::shared_ptr<Device> device;
+    std::unique_ptr<BatteryMonitor> battery;
     const ReaderHostServices host;
     CheckForUpdate check;
     std::shared_ptr<SleepWallpapers> wallpapers;
@@ -111,6 +118,8 @@ private:
     shell::WidgetCanvas *canvas;
     QLabel *sleepView, *retirementView;
     QTimer standby;
+    WifiIdle wifiIdle;
+    QElapsedTimer uptime;
     ReaderLifecycleController::CloseReason exitReason =
             ReaderLifecycleController::CloseReason::Interactive;
     void restartAfterUpdate(std::function<void()> cancel = {});
@@ -129,6 +138,7 @@ private:
     QSize readerPixels() const;
     void sizeCanvas();
     void sleepingChanged(bool sleeping);
+    void turnOffIdleWifi();
     QImage librarySleepFrame() const;
     void prepareLibraryWallpaper();
     void updateSleepView();

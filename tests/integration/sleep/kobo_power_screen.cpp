@@ -175,7 +175,7 @@ private slots:
 
     void batteryFollowsNickelViews()
     {
-        using State = kobalt::nickel::BatteryTracker::State;
+        using State = kobalt::BatteryTracker::State;
         MainWindowView window;
         QWidget home(&window);
         home.setObjectName("HomePageView");

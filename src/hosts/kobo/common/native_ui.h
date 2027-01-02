@@ -1,5 +1,6 @@
 #pragma once
 #include "native_symbol.h"
+#include "platform/api/battery_usage.h"
 #include <QTime>
 #include <QVariantMap>
 #include <QString>
@@ -28,12 +29,7 @@ QString nativeReaderTime(QTime time);
 // GUI thread only, after firmwareSupported() accepts Nickel. No native widgets are created.
 QStringList nativeReaderFontFamilies();
 
-struct NativeBatteryStatus
-{
-    int percent = -1;
-    bool charging = false;
-    bool fullyCharged = false;
-};
+using NativeBatteryStatus = BatteryStatus;
 
 // Nickel resolves both caches for the same volume, excluding its generic covers.
 enum class NativeCoverSize { Sleep, Grid };

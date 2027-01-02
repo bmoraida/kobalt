@@ -1490,7 +1490,7 @@
 "debug.battery_store" = "Store";
 "debug.battery_other" = "Other";
 "debug.battery_estimates" = "Battery estimates";
-"debug.battery_estimate_intro" = "If you use your Kobo like you did over the last…";
+"debug.battery_estimate_intro" = "If you use your device like you did over the last…";
 "debug.battery_observed" = "On battery";
 /* Average daily battery drain. Argument: %1 percentage */
 "debug.battery_daily" = "%1 per day";
@@ -1520,11 +1520,11 @@
 "debug.battery_sleep_detail" = "Time from entering the sleep screen until waking up. This includes any standby during sleep, so it only counts once.";
 "debug.battery_mixed_detail" = "If no single activity accounts for at least 95% of the time between battery drops, Kobalt counts the drop here. The time still counts under each activity.";
 /* Arguments: %1 time period, %2 total time left, %3 reading time */
-"debug.battery_estimate_detail" = "If you use your Kobo like you did over the last %1, you have about %2 left. That includes %3 of reading.";
+"debug.battery_estimate_detail" = "If you use your device like you did over the last %1, you have about %2 left. That includes %3 of reading.";
 /* Arguments: %1 time period, %2 total time left */
-"debug.battery_runtime_detail" = "If you use your Kobo like you did over the last %1, you have about %2 left. Kobalt needs more reading time to estimate how much of that you'll spend reading.";
+"debug.battery_runtime_detail" = "If you use your device like you did over the last %1, you have about %2 left. Kobalt needs more reading time to estimate how much of that you'll spend reading.";
 "debug.battery_estimate_empty" = "Not enough time has elapsed for accurate estimates.";
-"debug.battery_reading_detail" = "Reading includes time with a book open in either reader, even during standby between page turns. Sleep and charging don't count as reading.";
+"debug.battery_reading_detail" = "Reading includes time with a book open, even during standby between page turns. Sleep and charging don't count as reading.";
 /* Arguments: %1 duration on battery, %2 average percentage per day */
 "debug.battery_observations" = "%1 on battery · %2 per day";
 "debug.battery_overall" = "Overall";

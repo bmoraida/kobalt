@@ -19,7 +19,7 @@
 #include <cmath>
 #include <utility>
 
-namespace kobalt::nickel {
+namespace kobalt {
 namespace {
 using Period = BatteryUsage::Period;
 constexpr auto hour = BatteryUsage::hour;
@@ -682,4 +682,4 @@ bool BatteryHistory::persist(const BatteryTracker::Snapshot &snapshot)
     }
     return true;
 }
-} // namespace kobalt::nickel
+} // namespace kobalt

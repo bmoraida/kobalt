@@ -7,7 +7,7 @@ scratch=$(mktemp -d "$1/power-bridge.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
-cc -std=c11 -Wall -Wextra -Werror -O2 "$root/src/hosts/kindle/power_bridge.c" -ldl -o "$scratch/bridge"
+cc -std=c11 -Wall -Wextra -Werror -O2 "$root/src/hosts/kindle/power_bridge.c" "$root/src/hosts/kindle/property_reader.c" -ldl -o "$scratch/bridge"
 cc -std=c11 -Wall -Wextra -Werror -shared -fPIC "$root/tests/integration/kindle/power_bridge_test.c" -pthread -o "$scratch/liblipc.so.1"
 export LD_LIBRARY_PATH="$scratch"
 { sleep 0.2; } | timeout --kill-after=1s 3s "$scratch/bridge" >"$scratch/output" 2>"$scratch/errors"
@@ -33,9 +33,21 @@ fi
 timeout --kill-after=1s 3s env FAKE_OVERLAY_PRESENT=1 "$scratch/bridge" </dev/null >"$scratch/output" 2>"$scratch/errors"
 grep -q '^ready$' "$scratch/output"
 grep -q '^unload:splash$' "$scratch/errors"
+{ sleep 0.2; } | timeout --kill-after=1s 3s env FAKE_OPTIONAL_FAIL=1 "$scratch/bridge" >"$scratch/output" 2>"$scratch/errors"
+grep -q '^ready$' "$scratch/output"
+grep -q '^outOfScreenSaver$' "$scratch/output"
+# One process answers every read in order and closes its handle at the end of input.
+printf '%s\n' 'i com.lab126.powerd battLevel' 'i com.lab126.btfd BTstate' \
+    's com.lab126.btfd BTconnectedDevName' 'i com.lab126.powerd battLevel' \
+    | timeout --kill-after=1s 3s "$scratch/bridge" --properties >"$scratch/output" 2>"$scratch/errors"
+[[ $(cat "$scratch/output") == $'1 70\n0\n1 Page turner\n1 70' ]] || { cat "$scratch/output" "$scratch/errors" >&2; exit 1; }
+grep -q '^closed$' "$scratch/errors"
+result=0
+timeout --kill-after=1s 3s env FAKE_DUPLICATE=1 "$scratch/bridge" --properties </dev/null >"$scratch/output" 2>"$scratch/errors" || result=$?
+[[ $result == 1 && ! -s "$scratch/output" ]]
 result=0
 timeout --kill-after=1s 7s env FAKE_UNLOAD_FAIL=1 FAKE_OVERLAY_PRESENT=1 "$scratch/bridge" </dev/null >"$scratch/output" 2>"$scratch/errors" || result=$?
 [[ $result == 1 ]] && ! grep -q '^ready$' "$scratch/output" || { cat "$scratch/errors" >&2; exit 1; }
 grep -q '^unload:splash$' "$scratch/errors"
 grep -q '^Stock screen overlays did not unload$' "$scratch/errors"
-echo 'Power bridge callback delivery, bounded sleep deferral and startup failure checks passed.'
+echo 'Power bridge callback delivery, property reads, bounded sleep deferral and startup failure checks passed.'

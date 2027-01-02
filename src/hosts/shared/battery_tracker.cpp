@@ -1,16 +1,16 @@
 #include "battery_tracker.h"
 
-namespace kobalt::nickel {
+namespace kobalt {
 namespace {
 using Period = BatteryUsage::Period;
 constexpr auto hour = BatteryUsage::hour;
 
-bool powered(const NativeBatteryStatus &s)
+bool powered(const BatteryStatus &s)
 {
     return s.charging || s.fullyCharged;
 }
 
-bool valid(const NativeBatteryStatus &s)
+bool valid(const BatteryStatus &s)
 {
     return s.percent >= 0 && s.percent <= 100;
 }
@@ -341,4 +341,4 @@ QJsonObject BatteryTracker::diagnosticFields() const
     return fields;
 }
 
-} // namespace kobalt::nickel
+} // namespace kobalt

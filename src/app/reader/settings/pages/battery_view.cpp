@@ -632,11 +632,23 @@ void BatteryView::build(QWidget *page, Detail showDetail)
     describe(&UsageRows::sleep, &BatteryUsage::sleep, "debug.battery_sleep_detail");
     describe(&UsageRows::mixed, nullptr, "debug.battery_mixed_detail");
     rows->addStretch(1);
+    showActivities();
+}
+
+void BatteryView::showActivities()
+{
+    if (!timeline)
+        return;
+    for (auto *group : { &total, &current })
+        for (auto *row :
+             { group->home, group->builtIn, group->store, group->other, group->standby })
+            row->setVisible(!kobaltOnly);
 }
 
 bool BatteryView::startsPage(QWidget *row) const
 {
-    return row == total.heading || row == current.heading;
+    // Without the device's own screens, both lists fit on one page.
+    return row == total.heading || (row == current.heading && !kobaltOnly);
 }
 
 void BatteryView::fit(int height)
@@ -692,6 +704,8 @@ void BatteryView::bind(const ReaderDevelopment &services)
     detach();
     batteryReport = services.batteryReport;
     batteryHistory = services.batteryHistory;
+    kobaltOnly = services.batteryKobaltOnly;
+    showActivities();
     if (batteryHistory)
         binding = std::make_unique<QObject>();
 }

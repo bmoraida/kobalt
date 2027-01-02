@@ -1,6 +1,7 @@
 #include "network.h"
 #include "support/main_thread.h"
 #include <QDeadlineTimer>
+#include <QFile>
 #include <QNetworkInterface>
 #include <QThreadPool>
 #include <atomic>
@@ -18,6 +19,42 @@ bool wifiConnected()
         if (entry.ip().isGlobal())
             return true;
     return false;
+}
+
+WifiTraffic wifiTraffic()
+{
+    const auto count = [](const QString &name) {
+        QFile file(QStringLiteral("/sys/class/net/wlan0/statistics/") + name);
+        bool ok = false;
+        const auto bytes =
+                file.open(QIODevice::ReadOnly) ? file.read(32).trimmed().toLongLong(&ok) : 0;
+        return ok ? bytes : qint64(-1);
+    };
+    return { count(QStringLiteral("tx_bytes")), count(QStringLiteral("rx_bytes")) };
+}
+
+bool WifiIdle::expired(bool enabled, bool inUse, qint64 now, WifiTraffic traffic)
+{
+    if (!ours)
+        ours = !enabled;
+    const bool started = !std::exchange(wasEnabled, enabled);
+    if (!enabled || !*ours)
+        return false;
+    // An idle link still sends keepalives and receives broadcasts. Downloads
+    // exceed these limits within a minute, whichever program runs them.
+    constexpr qint64 idleSent = 16 * 1024, idleReceived = 256 * 1024;
+    const bool counted = traffic.sent >= 0 && traffic.received >= 0;
+    if (started || inUse || !counted || traffic.sent - mark.sent > idleSent
+        || traffic.received - mark.received > idleReceived) {
+        lastUse = minute = now;
+        mark = traffic;
+        return false;
+    }
+    if (now - minute >= 60000) {
+        minute = now;
+        mark = traffic;
+    }
+    return now - lastUse >= timeout;
 }
 
 namespace {

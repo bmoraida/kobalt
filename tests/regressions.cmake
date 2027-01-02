@@ -75,8 +75,8 @@ function(kobalt_regressions group)
             target_compile_definitions(kobalt-${name}-tests PRIVATE KOBALT_READER_HARDWARE)
             set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
         elseif(check STREQUAL "battery_tracker")
-            target_sources(kobalt-${name}-tests PRIVATE "${source}/hosts/kobo/common/battery_tracker.cpp"
-                "${source}/hosts/kobo/common/battery_history.cpp")
+            target_sources(kobalt-${name}-tests PRIVATE "${source}/hosts/shared/battery_tracker.cpp"
+                "${source}/hosts/shared/battery_history.cpp")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Sql)
         elseif(check STREQUAL "native_lifecycle")
             target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/src/hosts/kobo/common/native_lifecycle.cpp"

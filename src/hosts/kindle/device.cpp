@@ -10,6 +10,9 @@
 namespace kobalt::kindle {
 namespace {
 const QString powerd = QStringLiteral("com.lab126.powerd");
+// Charging and Wi-Fi changes arrive as events. This poll covers the rest, such
+// as the battery level.
+constexpr int statusInterval = 60000;
 
 std::optional<int> integer(const PropertyReply &reply, int minimum, int maximum)
 {
@@ -105,7 +108,7 @@ private:
 Device::Device(Properties::Commands commands, QObject *parent)
     : QObject(parent), properties(commands), powerProperties(std::move(commands))
 {
-    poll.setInterval(15000);
+    poll.setInterval(statusInterval);
     connect(&poll, &QTimer::timeout, this, &Device::refresh);
     poll.start();
     QTimer::singleShot(0, this, &Device::refresh);
@@ -166,7 +169,9 @@ DeviceState Device::decode(const QMap<QString, PropertyReply> &values)
     state.brightness =
             integer(values.value("flIntensity"), 0, state.maximumBrightness).value_or(-1);
     state.warmth = integer(values.value("currentAmberLevel"), 0, 24).value_or(-1);
-    state.wifi.enabled = integer(values.value("enable"), 0, 1).value_or(0) == 1;
+    const auto wifi = integer(values.value("enable"), 0, 1);
+    state.wifiKnown = wifi.has_value();
+    state.wifi.enabled = wifi.value_or(0) == 1;
     const auto connection = text(values, "cmState");
     state.wifi.connected =
             state.wifi.enabled && (connection == "CONNECTED" || connection == "CONNECTED_LOCAL");
@@ -257,6 +262,8 @@ void Device::refresh()
                 return;
         }
         emit changed();
+        if (guard && std::exchange(readAgain, false) && !state_.sleeping)
+            refresh();
     };
     for (int index = 0; index < requested.size(); ++index) {
         const auto property = requested.at(index);
@@ -296,6 +303,15 @@ void Device::refresh()
                                             });
                         });
     }
+}
+
+void Device::refreshAfterEvent()
+{
+    // A batch in progress may have read the old value already.
+    if (reading)
+        readAgain = true;
+    else
+        refresh();
 }
 
 int Device::setLight(const QString &name, int value, int maximum)
@@ -365,6 +381,7 @@ void Device::startLifecycle(const QString &program)
         bridge.kill();
         emit lifecycleFailed(QStringLiteral("Kindle power service did not become ready"));
     });
+    properties.serveReads(program);
     connect(&bridge, &QProcess::readyReadStandardOutput, this, [this] {
         bridgeOutput += bridge.readAllStandardOutput();
         if (bridgeOutput.size() > 4096) {
@@ -427,6 +444,11 @@ void Device::setSleeping(bool sleeping)
     QPointer<Device> guard(this);
     if (state_.sleeping != sleeping) {
         state_.sleeping = sleeping;
+        // Waking reads the status again. Until then nothing on screen needs it.
+        if (sleeping)
+            poll.stop();
+        else if (!stopped)
+            poll.start();
         emit sleepingChanged(sleeping);
         if (!guard)
             return;
@@ -443,6 +465,11 @@ void Device::setSleepFrame(QImage frame)
 
 void Device::powerEvent(const QByteArray &event)
 {
+    if (event == "charging" || event == "notCharging" || event == "cmStateChange") {
+        if (!state_.sleeping)
+            refreshAfterEvent();
+        return;
+    }
     qInfo().noquote() << "Kindle power:" << event;
     if (event == "ready") {
         bridgeReady = true;

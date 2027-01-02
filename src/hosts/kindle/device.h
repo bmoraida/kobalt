@@ -11,6 +11,7 @@ struct DeviceState
 {
     BatteryStatus battery;
     WifiStatus wifi;
+    bool wifiKnown = false;
     bool bluetoothConnected = false;
     int brightness = -1, maximumBrightness = 24, warmth = -1;
     bool sleeping = false;
@@ -34,6 +35,7 @@ public:
     bool initialized() const { return initialized_ && powerReady(); }
 
     void refresh();
+    void refreshAfterEvent();
     void stop();
     int setBrightness(int percent);
     int setWarmth(int level);
@@ -77,7 +79,7 @@ private:
     QTimer poll;
     DeviceState state_;
     QMap<QString, PropertyReply> sample;
-    bool reading = false, stopped = false, initialized_ = false;
+    bool reading = false, readAgain = false, stopped = false, initialized_ = false;
     bool brightnessConfirmed = false, warmthConfirmed = false;
     bool changingWifi = false;
     quint64 lightRevision = 0;

@@ -1,5 +1,5 @@
 #include "diagnostics.h"
-#include "battery_history.h"
+#include "hosts/shared/battery_history.h"
 #include "battery_gauge.h"
 #include "clocks.h"
 #include "reading/appearance_settings.h"

@@ -6,8 +6,8 @@
 #include <memory>
 #include <mutex>
 
-namespace kobalt::nickel {
-// One per Nickel process. The display adds the complete live session itself.
+namespace kobalt {
+// One per process that owns the reader. The display adds the complete live session itself.
 // Exclude its rows from previous sessions, even after an intermediate save.
 class BatteryHistory
 {
@@ -72,4 +72,4 @@ private:
     // Destroy the pool before any data used by its worker.
     QThreadPool pool;
 };
-} // namespace kobalt::nickel
+} // namespace kobalt

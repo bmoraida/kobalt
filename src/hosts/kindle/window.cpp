@@ -1,5 +1,6 @@
 #include "window.h"
 #include "services.h"
+#include "battery_monitor.h"
 #include "sleep_wallpapers.h"
 #include "library_tools.h"
 #include "device.h"
@@ -14,8 +15,10 @@
 #include "app/library/library_view.h"
 #include "app/reader/annotations/annotation_exporter.h"
 #include "platform/api/reader_refresh.h"
+#include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "support/strings.h"
+#include "sync/kosync_transport.h"
 #include "ui/controls/brand_icon.h"
 #include "ui/dialogs/modal_overlay.h"
 #include "ui/style/fonts.h"
@@ -124,7 +127,12 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                QString libraryOverride, const readerota::Installation &running, const QUrl &feed,
                const QString &storageRoot)
     : device(makeDevice()),
-      host(readerServices(device, paths.directory)),
+      battery(std::make_unique<BatteryMonitor>(*device, paths.directory)),
+      host([&] {
+          auto services = readerServices(device, paths.directory);
+          battery->provide(services);
+          return services;
+      }()),
       check(readerota::updater(
               this, running, feed, host.integrations.syncNetwork,
               [this] {
@@ -198,6 +206,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     retirementView->setScaledContents(true);
     retirementView->hide();
     connect(device.get(), &Device::sleepingChanged, this, &Window::sleepingChanged);
+    uptime.start();
+    connect(device.get(), &Device::changed, this, &Window::turnOffIdleWifi);
     connect(device.get(), &Device::sleepFrameChanged, this, &Window::updateSleepView);
     connect(wallpapers.get(), &SleepWallpapers::prepared, this, [this] {
         if (std::exchange(wallpaperAwaited, false))
@@ -440,6 +450,24 @@ void Window::updateSleepView()
     sleepView->show();
     sleepView->raise();
     platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+}
+
+void Window::turnOffIdleWifi()
+{
+    const auto &state = device->state();
+    // A failed read must not pass for Wi-Fi that was off at the start.
+    if (!state.wifiKnown || state.sleeping)
+        return;
+    const auto traffic = state.wifi.enabled ? wifiTraffic() : WifiTraffic{};
+    if (wifiIdle.expired(state.wifi.enabled, kosync::networkInUse(60000), uptime.elapsed(), traffic)
+        && host.hardware.setWifi(false))
+        diagnostic("wifi-idle-off");
+}
+
+void Window::saveBatteryHistory()
+{
+    if (!battery->save())
+        qWarning("Kindle battery history was not saved");
 }
 
 void Window::sleepingChanged(bool sleeping)

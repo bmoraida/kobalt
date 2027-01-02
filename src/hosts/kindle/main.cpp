@@ -603,6 +603,7 @@ int main(int argc, char **argv)
         window.startBenchmark(benchmark, paths.directory);
 #endif
     const int result = app.exec();
+    window.saveBatteryHistory();
     if (result)
         return result;
     // Publish only after the normal close has drained the book. The

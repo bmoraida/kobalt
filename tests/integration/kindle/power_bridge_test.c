@@ -13,23 +13,28 @@ static struct Binding
     const char *name;
     EventCallback callback;
     void *data;
-} bindings[6];
+} bindings[9];
 
 static atomic_uint subscriptions;
 static atomic_int closed;
 static pthread_t worker;
 
+static unsigned expected_subscriptions(void)
+{
+    return getenv("FAKE_OPTIONAL_FAIL") ? 6 : 9;
+}
+
 static void *events(void *unused)
 {
     (void)unused;
-    while (atomic_load(&subscriptions) != 6 && !atomic_load(&closed))
+    while (atomic_load(&subscriptions) != expected_subscriptions() && !atomic_load(&closed))
         usleep(1000);
     if (atomic_load(&closed))
         return NULL;
     const char *sequence[] = { "goingToScreenSaver", "readyToSuspend",     "readyToSuspend",
                                "outOfScreenSaver",   "goingToScreenSaver", "readyToSuspend" };
     for (unsigned i = 0; i < sizeof(sequence) / sizeof(sequence[0]); ++i)
-        for (unsigned j = 0; j < 6; ++j)
+        for (unsigned j = 0; j < expected_subscriptions(); ++j)
             if (!strcmp(sequence[i], bindings[j].name))
                 bindings[j].callback((void *)1, sequence[i], NULL, bindings[j].data);
     return NULL;
@@ -48,9 +53,25 @@ void *LipcOpenEx(const char *name, int *error)
     return (void *)1;
 }
 
+void *LipcOpenNoName(void)
+{
+    return getenv("FAKE_DUPLICATE") ? NULL : (void *)2;
+}
+
+int LipcGetIntProperty(void *handle, const char *source, const char *name, int *value)
+{
+    if (handle != (void *)2 || strcmp(source, "com.lab126.powerd") || strcmp(name, "battLevel"))
+        return 1;
+    *value = 70;
+    return 0;
+}
+
 void LipcClose(void *handle)
 {
-    (void)handle;
+    if (handle == (void *)2) {
+        fprintf(stderr, "closed\n");
+        return;
+    }
     atomic_store(&closed, 1);
     pthread_join(worker, NULL);
     fprintf(stderr, "closed\n");
@@ -73,8 +94,12 @@ int LipcSubscribeExt(void *handle, const char *source, const char *name, EventCa
     (void)source;
     if (getenv("FAKE_SUBSCRIBE_FAIL") && !strcmp(name, "readyToSuspend"))
         return 1;
+    if (getenv("FAKE_OPTIONAL_FAIL")
+        && (!strcmp(name, "charging") || !strcmp(name, "notCharging")
+            || !strcmp(name, "cmStateChange")))
+        return 1;
     unsigned at = atomic_load(&subscriptions);
-    if (at >= 6)
+    if (at >= 9)
         return 1;
     bindings[at] = (struct Binding){ name, callback, data };
     atomic_store(&subscriptions, at + 1);
@@ -104,7 +129,10 @@ int LipcGetStringProperty(void *handle, const char *source, const char *name, ch
 {
     (void)handle;
     (void)source;
-    (void)name;
+    if (!strcmp(name, "BTconnectedDevName")) {
+        *value = strdup("Page\nturner");
+        return *value ? 0 : 1;
+    }
     *value = strdup(getenv("FAKE_OVERLAY_PRESENT") ? "langpicker blankwindow splash"
                                                    : "langpicker blankwindow");
     return *value ? 0 : 1;

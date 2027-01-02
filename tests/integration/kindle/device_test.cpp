@@ -246,7 +246,8 @@ printf '%s\n' "$5" > "$root/$4"
     device->stop();
     device.reset();
     write(root + "/state", "screenSaver");
-    write(root + "/bridge", "#!/bin/sh\nprintf 'ready\\n'\nwhile IFS= read -r line; do :; done\n",
+    write(root + "/bridge",
+          "#!/bin/sh\n[ $# = 0 ] || exit 1\nprintf 'ready\\n'\nwhile IFS= read -r line; do :; done\n",
           true);
     device = std::make_shared<Device>(commands);
     bool lifecycleFailed = false;
@@ -260,7 +261,7 @@ printf '%s\n' "$5" > "$root/$4"
     device->stop();
     device.reset();
     write(root + "/bridge",
-          "#!/bin/sh\nprintf 'ready\\ngoingToScreenSaver\\noutOfScreenSaver\\n'\nwhile IFS= read -r line; do :; done\n",
+          "#!/bin/sh\n[ $# = 0 ] || exit 1\nprintf 'ready\\ngoingToScreenSaver\\noutOfScreenSaver\\n'\nwhile IFS= read -r line; do :; done\n",
           true);
     device = std::make_shared<Device>(commands);
     int transitions = 0, usbRequests = 0;
@@ -277,6 +278,81 @@ printf '%s\n' "$5" > "$root/$4"
     device->simulatePowerEvent("usbPlugIn");
     check(usbRequests == 1, "USB storage request did not release the app");
     qunsetenv("KOBALT_KINDLE_USB_NETWORK");
+    device->stop();
+    device.reset();
+
+    // One helper answers every read. A hang costs one reply, and a helper that
+    // stops by itself hands its read to the ordinary command.
+    write(root + "/helper", prefix + R"SH(
+if [ "$1" != --properties ]; then
+    echo ready
+    while IFS= read -r line; do :; done
+    exit
+fi
+echo start >> "$root/helper-starts"
+while read -r type publisher name; do
+    case "$name" in
+    hang) exec sleep 3 ;;
+    quit) exit 1 ;;
+    esac
+    if [ -f "$root/$name" ]; then echo "1 $(cat "$root/$name")"; else echo 0; fi
+done
+)SH",
+          true);
+    const auto starts = [&] { return read(root + "/helper-starts").count("start"); };
+    {
+        auto helped = commands;
+        helped.get = "/nonexistent/kobalt-lipc-get";
+        Properties properties(helped);
+        properties.serveReads(root + "/helper");
+        QList<PropertyReply> replies;
+        const auto keep = [&](PropertyReply result) { replies.append(std::move(result)); };
+        for (const auto *name : { "battLevel", "absent", "flIntensity" })
+            properties.read({ "test", QString::fromLatin1(name) }, keep);
+        check(wait([&] { return replies.size() == 3; }) && replies[0].value == "70"
+                      && !replies[1].ok && replies[2].ok && starts() == 1,
+              "One helper did not answer every read in order");
+        properties.read({ "test", "hang" }, keep);
+        properties.read({ "test", "battLevel" }, keep);
+        check(wait([&] { return replies.size() == 5; }) && !replies[3].ok
+                      && replies[4].value == "70" && starts() == 2,
+              "A hung read did not restart the helper");
+        properties.stop();
+    }
+    {
+        Properties properties(commands);
+        properties.serveReads(root + "/helper");
+        write(root + "/quit", "9");
+        QList<PropertyReply> replies;
+        const auto keep = [&](PropertyReply result) { replies.append(std::move(result)); };
+        properties.read({ "test", "quit" }, keep);
+        properties.read({ "test", "battLevel" }, keep);
+        check(wait([&] { return replies.size() == 2; }) && replies[0].value == "9"
+                      && replies[1].value == "70" && starts() == 3,
+              "A stopped helper did not fall back to the ordinary command");
+        properties.stop();
+    }
+    write(root + "/state", "active");
+    device = std::make_shared<Device>(commands);
+    device->startLifecycle(root + "/helper");
+    check(wait([&] { return device->initialized(); }), "Helped device never initialized");
+    write(root + "/isCharging", "1");
+    write(root + "/cmState", "NA");
+    // The later events arrive during the first batch and share one more.
+    int batches = 0;
+    auto reads = QObject::connect(device.get(), &Device::changed, [&] { ++batches; });
+    for (const auto *event : { "charging", "cmStateChange", "cmStateChange" })
+        device->simulatePowerEvent(event);
+    check(wait([&] { return batches == 2; }) && device->state().battery.charging
+                  && !device->state().wifi.connected,
+          "Status events did not refresh the device");
+    device->simulatePowerEvent("goingToScreenSaver");
+    device->simulatePowerEvent("cmStateChange");
+    wait([] { return false; }, 90);
+    check(batches == 2, "A sleeping device kept reading its status");
+    device->simulatePowerEvent("outOfScreenSaver");
+    check(wait([&] { return batches == 3; }), "Waking did not read the status");
+    QObject::disconnect(reads);
     device->stop();
     device.reset();
     std::puts(

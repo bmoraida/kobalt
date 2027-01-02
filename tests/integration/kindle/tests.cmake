@@ -5,6 +5,9 @@ add_executable(kobalt-kindle-window-tests
     "${KOBALT_ROOT}/tests/integration/kindle/window_test.cpp"
     "${kindle_host}/device.cpp" "${kindle_host}/device.h" "${kindle_host}/network.cpp"
     "${kindle_host}/properties.cpp" "${kindle_host}/properties.h" "${kindle_host}/services.cpp"
+    "${kindle_host}/battery_monitor.cpp" "${kindle_host}/book_transfer.cpp"
+    "${KOBALT_ROOT}/src/hosts/shared/battery_history.cpp"
+    "${KOBALT_ROOT}/src/hosts/shared/battery_tracker.cpp"
     "${KOBALT_ROOT}/src/hosts/shared/updates/ota.cpp"
     "${KOBALT_ROOT}/src/hosts/shared/updates/updates.cpp"
     "${kindle_host}/window.cpp" "${kindle_host}/window.h"
@@ -18,7 +21,7 @@ target_compile_options(kobalt-kindle-window-tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(kobalt-kindle-window-tests PRIVATE KOBALT_KINDLE_NATIVE_TESTING
     KOBALT_TEST_ZIP="${KOBALT_TEST_ZIP}")
 add_dependencies(kobalt-tests kobalt-kindle-window-tests)
-foreach(check bookFolders finishedBookStartsAgain sleepDuringOpening sleepAndUsbExit updateFromSettings updateSuccess)
+foreach(check batteryHistory bookFolders bookTransfer bookTransferExit finishedBookStartsAgain sleepDuringOpening sleepAndUsbExit updateFromSettings updateSuccess)
     kobalt_add_regression(lifecycle.kindle.${check} "$<TARGET_FILE:kobalt-kindle-window-tests>"
         "${check}" 120 "lifecycle;integration")
 endforeach()

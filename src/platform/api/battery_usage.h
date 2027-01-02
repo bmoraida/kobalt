@@ -5,6 +5,13 @@
 #include <functional>
 
 namespace kobalt {
+struct BatteryStatus
+{
+    int percent = -1;
+    bool charging = false;
+    bool fullyCharged = false;
+};
+
 struct BatteryPoint
 {
     enum class Interval { Awake, Sleep, Unknown };

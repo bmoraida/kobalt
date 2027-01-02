@@ -53,12 +53,60 @@ int propertyCommand(const QStringList &args)
 }
 } // namespace
 
+// Idle Wi-Fi goes off only if it was off when Kobalt started.
+void checkIdleWifi()
+{
+    using kobalt::kindle::WifiIdle;
+    constexpr qint64 minute = 60000, limit = WifiIdle::timeout / minute;
+    // Broadcasts alone add up over ten minutes without counting as use.
+    const auto quiet = [](qint64 minutes) {
+        return kobalt::kindle::WifiTraffic{ minutes * 2000, minutes * 40000 };
+    };
+    WifiIdle existing;
+    for (qint64 at = 0; at < 3 * limit; ++at)
+        require(!existing.expired(true, false, at * minute, quiet(at)),
+                "Wi-Fi from before Kobalt was turned off");
+
+    WifiIdle idle;
+    require(!idle.expired(false, false, 0, {}), "Disabled Wi-Fi expired");
+    for (qint64 at = 1; at <= limit; ++at)
+        require(!idle.expired(true, false, at * minute, quiet(at)), "Wi-Fi expired early");
+    require(idle.expired(true, false, (limit + 1) * minute, quiet(limit + 1)),
+            "Idle Wi-Fi stayed on");
+    // A refused request is repeated. Turning Wi-Fi on again starts over.
+    require(idle.expired(true, false, (limit + 2) * minute, quiet(limit + 2)),
+            "A refused shutdown was forgotten");
+    require(!idle.expired(false, false, (limit + 3) * minute, {})
+                    && !idle.expired(true, false, (limit + 4) * minute, quiet(limit + 4)),
+            "New Wi-Fi inherited the old idle time");
+
+    const auto lasts = [&](int kind) {
+        WifiIdle busy;
+        busy.expired(false, false, 0, {});
+        bool expired = false;
+        for (qint64 at = 1; at <= 3 * limit; ++at) {
+            auto traffic = quiet(at);
+            if (kind == 1)
+                traffic.received += at * 300 * 1024;
+            if (kind == 2)
+                traffic.sent += at * 20 * 1024;
+            if (kind == 3)
+                traffic = {};
+            expired |= busy.expired(true, kind == 0, at * minute, traffic);
+        }
+        return !expired;
+    };
+    require(lasts(0) && lasts(1) && lasts(2), "Wi-Fi in use was turned off");
+    require(lasts(3), "Missing counters turned Wi-Fi off");
+}
+
 // Manual and silent syncs use the same Kindle radio.
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     if (argc == 5 || argc == 6)
         return propertyCommand(app.arguments());
+    checkIdleWifi();
     QTemporaryDir dir;
     require(dir.isValid() && QDir::setCurrent(dir.path()), "Cannot create Kindle test profile");
     const auto exe = QCoreApplication::applicationFilePath();

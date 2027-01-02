@@ -1,10 +1,9 @@
 #pragma once
-#include "native_ui.h"
 #include "platform/api/battery_usage.h"
 #include <QJsonObject>
 #include <array>
 
-namespace kobalt::nickel {
+namespace kobalt {
 // GUI thread only. No timer, storage, logging or work on the standby path.
 class BatteryTracker
 {
@@ -21,7 +20,7 @@ public:
 
     struct Sample
     {
-        NativeBatteryStatus battery;
+        BatteryStatus battery;
         qint64 boot, monotonic;
         State state;
         qint64 utc = -1;
@@ -53,7 +52,7 @@ public:
 
     void observe(const Sample &sample);
 
-    NativeBatteryStatus lastStatus() const { return last.battery; }
+    BatteryStatus lastStatus() const { return last.battery; }
 
     const Sample &lastSample() const { return last; }
 
@@ -93,4 +92,4 @@ private:
     void record(const Sample &sample, bool continuous);
 };
 
-} // namespace kobalt::nickel
+} // namespace kobalt

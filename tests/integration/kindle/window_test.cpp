@@ -23,9 +23,11 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSqlQuery>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QUrl>
 
 using namespace kobalt;
 
@@ -61,6 +63,10 @@ private slots:
     void cleanup();
     void bookFolders_data();
     void bookFolders();
+    void batteryHistory();
+    void bookTransfer();
+    void bookTransferExit_data();
+    void bookTransferExit();
     void finishedBookStartsAgain();
     void sleepDuringOpening_data();
     void sleepDuringOpening();
@@ -79,6 +85,20 @@ private:
     QByteArray script(const QString &name, const QByteArray &body) const;
     void show(bool waitForExposure = true);
     CheckForUpdate installUpdate(readerota::Restart restart = {});
+    void startTransfer();
+
+    QString transferLabel(const char *name) const
+    {
+        auto *label =
+                window->findChild<shell::StartScreen *>()->library()->findChild<QLabel *>(name);
+        return label ? label->text() : QString();
+    }
+
+    QByteArray firewallRules() const
+    {
+        QFile file(directory->filePath("rules"));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
 
     bool settled() const
     {
@@ -100,7 +120,8 @@ void KindleWindowTests::init()
     // The device is awake and its radio is on, but no connection arrives.
     const auto properties =
             script("lipc-get", "case \"$*\" in *powerd*state*) echo active;; *) echo 1;; esac");
-    const auto bridge = script("power-bridge", "echo ready; exec cat > /dev/null");
+    const auto bridge =
+            script("power-bridge", "[ $# = 0 ] || exit 1; echo ready; exec cat > /dev/null");
     QVERIFY(!properties.isEmpty() && !bridge.isEmpty());
     qputenv("KOBALT_KINDLE_TEST_LIPC_GET", properties);
     qputenv("KOBALT_KINDLE_POWER_BRIDGE", bridge);
@@ -123,6 +144,8 @@ void KindleWindowTests::cleanup()
     }
     window.reset();
     directory.reset();
+    qunsetenv("KOBALT_KINDLE_TEST_ADDRESS");
+    qunsetenv("KOBALT_KINDLE_TEST_IPTABLES");
 }
 
 void KindleWindowTests::show(bool waitForExposure)
@@ -182,6 +205,175 @@ void KindleWindowTests::bookFolders()
     QCOMPARE(window->libraryContains(added + "/added.epub"), !overrideLibrary);
     QVERIFY(!window->libraryContains(alias + "/outside.epub"));
     QCOMPARE(window->libraryContains(path + "/outside.epub"), !overrideLibrary);
+}
+
+void KindleWindowTests::startTransfer()
+{
+    qputenv("KOBALT_KINDLE_TEST_ADDRESS", "127.0.0.1");
+    // Record the rules instead of changing the host's firewall.
+    qputenv("KOBALT_KINDLE_TEST_IPTABLES",
+            script("iptables", "echo \"$*\" >> '" + directory->filePath("rules").toUtf8() + "'"));
+    show();
+    QTRY_VERIFY(window->deviceInitialized());
+    auto *library = window->findChild<shell::StartScreen *>()->library();
+    QTRY_VERIFY(!library->isScanning());
+    for (const char *name : { "libraryMore", "libraryMoreTransfer" }) {
+        auto *button = library->findChild<QAbstractButton *>(name);
+        QVERIFY2(button && button->isEnabled(), name);
+        button->click();
+    }
+    QTRY_VERIFY(!transferLabel("transferAddress").isEmpty());
+    const auto port = QByteArray::number(QUrl(transferLabel("transferAddress")).port(80));
+    QTRY_COMPARE(firewallRules(),
+                 "-I INPUT -i wlan0 -p udp --dport 5353 -j ACCEPT\n"
+                 "-I INPUT -i wlan0 -p tcp --dport "
+                         + port
+                         + " -j ACCEPT\n"
+                           "-I OUTPUT -o wlan0 -p tcp --sport "
+                         + port + " -j ACCEPT\n");
+}
+
+// A browser sends a book, and it appears in the Library after the session ends.
+void KindleWindowTests::bookTransfer()
+{
+    startTransfer();
+    if (QTest::currentTestFailed())
+        return;
+    const QUrl url(transferLabel("transferAddress"));
+    const auto request = [&](const QByteArray &path, const QByteArray &headers,
+                             const QByteArray &body = {}) {
+        QTcpSocket socket;
+        socket.connectToHost(url.host(), quint16(url.port(80)));
+        QByteArray reply;
+        if (!socket.waitForConnected(3000))
+            return reply;
+        socket.write("POST /" + path + " HTTP/1.1\r\nHost: " + url.authority().toUtf8() + "\r\n"
+                     + headers + "\r\n" + body);
+        // The window must keep running while the browser waits.
+        if (!QTest::qWaitFor([&] { return socket.state() == QAbstractSocket::UnconnectedState; },
+                             15000))
+            return reply;
+        reply = socket.readAll();
+        return reply.startsWith("HTTP/1.1 20") ? reply.mid(reply.indexOf("\r\n\r\n") + 4)
+                                               : QByteArray();
+    };
+    const auto token =
+            request("pair", "X-Kobalt-Code: " + transferLabel("transferCode").toLatin1() + "\r\n");
+    QVERIFY(!token.isEmpty());
+    QFile source(book);
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    const auto contents = source.readAll();
+    QCOMPARE(request("upload",
+                     "Authorization: Bearer " + token
+                             + "\r\nX-Kobalt-Name: sent.epub\r\nContent-Length: "
+                             + QByteArray::number(contents.size()) + "\r\n",
+                     contents),
+             QByteArray("sent.epub"));
+    const auto sent = directory->filePath("documents/Kobalt/sent.epub");
+    QVERIFY(QFileInfo::exists(sent));
+    auto *library = window->findChild<shell::StartScreen *>()->library();
+    library->findChild<QPushButton *>("transferDone")->click();
+    QTRY_VERIFY(window->libraryContains(sent));
+    QTRY_COMPARE(firewallRules().count("-D "), 3);
+    QVERIFY(!library->findChild<QLabel *>("transferAddress"));
+}
+
+void KindleWindowTests::bookTransferExit_data()
+{
+    QTest::addColumn<QByteArray>("event");
+    QTest::newRow("sleep") << QByteArray("goingToScreenSaver");
+    QTest::newRow("USB") << QByteArray("userstoreIsLikelyToUnMount");
+}
+
+// Sleep and USB end the session, and USB waits for the receiver before the window closes.
+void KindleWindowTests::bookTransferExit()
+{
+    QFETCH(QByteArray, event);
+    startTransfer();
+    if (QTest::currentTestFailed())
+        return;
+    const QUrl url(transferLabel("transferAddress"));
+    const auto listening = [&] {
+        QTcpSocket socket;
+        socket.connectToHost(url.host(), quint16(url.port(80)));
+        return socket.waitForConnected(1000);
+    };
+    QVERIFY(listening());
+    window->simulatePowerEvent(event);
+    if (event == "goingToScreenSaver") {
+        QTRY_VERIFY(!listening());
+        QVERIFY(window->isVisible());
+        window->simulatePowerEvent("outOfScreenSaver");
+    } else {
+        QTRY_VERIFY(!window->isVisible());
+        QVERIFY(!listening());
+    }
+    QTRY_COMPARE(firewallRules().count("-D "), 3);
+}
+
+// The battery page counts reading, the Library and sleep, and a restart keeps the totals.
+void KindleWindowTests::batteryHistory()
+{
+    QVERIFY(QDir().mkpath(directory->filePath("profile")));
+    // The simulated level is the only source, so a status poll cannot replace it.
+    qputenv("KOBALT_KINDLE_TEST_LIPC_GET",
+            script("battery-get",
+                   "case \"$*\" in *battLevel*|*isCharging*) exit 1;; *powerd*state*) echo active;; *) echo 1;; esac"));
+    // A graphics scene holds the Library, so the window cannot find its rows.
+    const auto library = [this]() -> QWidget * {
+        return window->findChild<shell::StartScreen *>()->library();
+    };
+    const auto openPage = [&] {
+        auto *view = library();
+        for (const char *name : { "libraryMore", "libraryMoreSettings", "settingsSystem",
+                                  "settingsPowerSavings", "settingsBatteryInformation" }) {
+            auto *button = view->findChild<QAbstractButton *>(name);
+            QVERIFY2(button && button->isEnabled(), name);
+            button->click();
+        }
+    };
+    const auto caption = [&](const char *name) {
+        auto *row = library()->findChild<QWidget *>(name);
+        return row ? row->accessibleDescription() : QString();
+    };
+    show();
+    QTRY_VERIFY(window->deviceInitialized());
+    QSignalSpy opened(window.get(), &kindle::Window::bookOpened);
+    window->simulateBattery(80, false);
+    window->openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(settled());
+    window->simulateBattery(77, false);
+    window->simulatePowerEvent("goingToScreenSaver");
+    QTRY_VERIFY(window->readerWindow()->asleep());
+    window->simulatePowerEvent("outOfScreenSaver");
+    QTRY_VERIFY(settled());
+    window->closeBook();
+    QTRY_VERIFY(window->idle());
+    openPage();
+    QTRY_VERIFY2(caption("batteryReading").contains("3%"), qPrintable(caption("batteryReading")));
+    QCOMPARE(caption("batteryTimeline"), QString("77%"));
+    for (const char *name : { "batteryHome", "batteryTotalStore", "batteryOther", "batteryBuiltIn",
+                              "batteryStandby" }) {
+        auto *row = library()->findChild<QWidget *>(name);
+        QVERIFY2(row && row->isHidden(), name);
+    }
+    for (const char *name : { "batterySleep", "batteryMixed", "batteryTotalReading" }) {
+        auto *row = library()->findChild<QWidget *>(name);
+        QVERIFY2(row && !row->isHidden(), name);
+    }
+    window->close();
+    QTRY_VERIFY(!window->isVisible());
+    window->saveBatteryHistory();
+    QVERIFY(QFileInfo::exists(directory->filePath("profile/battery.sqlite")));
+
+    window.reset();
+    show();
+    QTRY_VERIFY(window->deviceInitialized());
+    window->simulateBattery(77, false);
+    openPage();
+    QTRY_VERIFY(caption("batteryTotalReading").contains("3%"));
+    QVERIFY(!caption("batteryReading").contains("3%"));
 }
 
 // A book marked as finished in the Library opens at the start, as on the other devices.

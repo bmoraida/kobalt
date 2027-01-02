@@ -6,7 +6,8 @@
 #include "opening_screen.h"
 #include "google_analytics.h"
 #include "reading_cpus.h"
-#include "battery_tracker.h"
+#include "hosts/shared/battery_tracker.h"
+#include "native_ui.h"
 #include "native_dialog_overlay.h"
 #include "nickel_page.h"
 #include "native_font_scale.h"
@@ -43,6 +44,7 @@ class NativeProgress;
 class ReaderSession;
 class ReaderOrientation;
 class SourceLease;
+class BatteryHistory;
 
 namespace nickel {
 class UpdateWindow;
@@ -64,7 +66,6 @@ inline std::function<const char *()> readerStandbyCheck(ReaderWindow *reader)
 }
 
 struct ReaderEnvironment;
-class BatteryHistory;
 class HomeSleepScreen;
 class LibrarySession;
 class BookTransferSession;

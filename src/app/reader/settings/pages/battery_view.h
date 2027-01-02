@@ -52,9 +52,10 @@ private:
     BatteryHistoryReader batteryHistory;
     BatteryReport report;
     BatteryUsage previous;
-    bool historyAvailable = false;
+    bool historyAvailable = false, kobaltOnly = false;
     std::unique_ptr<QObject> binding;
     void requestHistory();
+    void showActivities();
     bool matchesReport() const;
     void showHistory();
 };

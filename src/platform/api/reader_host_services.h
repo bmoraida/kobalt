@@ -36,13 +36,6 @@ struct PreparedControls;
 
 enum class BrowserMode { Modal, FullScreen };
 
-struct BatteryStatus
-{
-    int percent = -1;
-    bool charging = false;
-    bool fullyCharged = false;
-};
-
 // Desktop builds can pretend to be one of these hosts.
 enum class SimulatedRadios { None, Kobo4, Kobo4WithoutBluetooth, Kobo6 };
 
@@ -84,6 +77,9 @@ struct ReaderDevelopment
     BatteryHistoryReader batteryHistory;
     // Available on compatible BOOX hosts. Called after confirmation and saving pending changes.
     std::function<void()> applyBooxRefresh;
+    // The host tracks battery use only while Kobalt runs. Leave out the screens
+    // that belong to the device's own software.
+    bool batteryKobaltOnly = false;
     QString progressDescription;
     std::function<bool(const QString &identity)> progressAvailable;
     std::function<bool(ProgressSimulation, const ReadingProgress &)> simulateProgress;

@@ -98,13 +98,35 @@ A page turn paints the new page and then lets the rest follow from the event loo
 - The page's image and colour regions are read from the page image once for each page, not for every refresh.
 - On Kobo, the page event reuses Nickel's record of the book; see [Progress and statistics](reader/progress.md).
 
+## Kindle status
+
+The Kindle host reads the battery, light, Wi-Fi and Bluetooth status once a minute, on wake and when Kindle reports that charging or the Wi-Fi connection changed (`src/hosts/kindle/device.cpp`). The poll stops during sleep. A second process of the power bridge keeps one connection open and answers every read (`src/hosts/kindle/property_reader.c`). If a read hangs for a second, Kobalt restarts that process. If the process stops by itself, each read starts `lipc-get-prop` instead. Brightness, warmth and Wi-Fi changes still start a process.
+
+### Battery use on Kindle
+
+Kindle uses the same tracker and [history database](storage.md#battery-history) as Kobo (`src/hosts/shared/battery_tracker.cpp`, `battery_history.cpp`). `src/hosts/kindle/battery_monitor.cpp` samples on each status update, on sleep and wake, when the page or menu shows and when the user opens Battery information. It adds no timer and no battery reads.
+
+- Kindle's own software runs only after Kobalt closes, so Kobalt cannot observe it. The graph shows a gap for that time and the lists leave out Home screen, Built-in reader, Store, Other and Standby.
+- Reading counts while a page is visible. The reading menu, settings and the Library count under Kobalt only.
+- Drops use the whole percentages from `powerd`. A drop that arrives after wake goes to Sleep if sleep accounts for at least 95% of the time since the previous drop.
+- Batches follow the same 15-minute interval as on Kobo. Entering sleep cancels a queued batch. Closing Kobalt saves the remaining observations after its window closes, including for USB and shutdown.
+
 ## Wi-Fi
 
 ### Kindle sleep and wake
 
 - At sleep, Kindle checks whether its Wi-Fi interface has a connection. With a connection, KOSync has up to two seconds for the final exchange. Without one, the reader keeps the saved position.
 - On wake, connection preparation and sync share the ten-second deadline. If system wireless is enabled, Kobalt can ask the Wi-Fi daemon to turn the radio on for a saved network. It leaves airplane mode alone.
-- After a silent sync, Kobalt turns Wi-Fi off if it enabled the radio. An existing connection or one requested by the user stays on.
+- After a silent sync, Kobalt turns Wi-Fi off if it enabled the radio. An existing connection stays on. One requested by the user stays on until it is idle.
+
+### Kindle idle Wi-Fi
+
+If Wi-Fi was off when Kobalt started, Kobalt turns it off again after ten minutes without network use (`WifiIdle` in `src/hosts/kindle/network.cpp`). This covers Wi-Fi the user turned on in the reading menu or the Library, and Wi-Fi left on by a manual sync or a dictionary download. Wi-Fi that was already on belongs to the Kindle and stays on.
+
+- The check runs with the status updates while awake. It adds no timer. Time asleep does not count.
+- KOSync and Storyteller requests count as use. So does a minute in which the device sends more than 16 KiB or receives more than 256 KiB, whichever program does it. This covers downloads and a shell session without counting broadcasts.
+- If the interface counters are missing or the first Wi-Fi reading fails, Kobalt leaves Wi-Fi on.
+- A later sync that may turn on Wi-Fi does so again and restores it afterwards.
 
 ### When Kobalt turns Wi-Fi on
 
@@ -210,7 +232,7 @@ Writing to storage costs power and time on a Kobo, most on devices with an SD ca
 | What | When | How |
 | --- | --- | --- |
 | Reading position, reading history, reading speed (`kobalt.sqlite`) | A batch after page turns, at most once every 5 minutes (once a minute at 5% battery or less). Unchanged rows are skipped. | Profile writer thread, `synchronous=NORMAL` |
-| Battery history (`battery.sqlite`) | On [existing power events](#battery-use-on-kobo) when a batch is due | Separate battery worker |
+| Battery history (`battery.sqlite`) | On existing power events on [Kobo](#battery-use-on-kobo) and [Kindle](#battery-use-on-kindle) when a batch is due | Separate battery worker |
 | Bookmarks, highlights and notes (`kobalt.sqlite`) | At each edit | Profile writer thread, `synchronous=NORMAL` |
 | Reader settings (`settings.json`) | When a setting or the appearance changes | `QSaveFile`, profile writer thread |
 | Diagnostic log (`diagnostics/events.jsonl`) | In normal mode, as in release builds, a page turn adds nothing; only failed renders and failed page animations are logged. Verbose mode adds per-turn timing lines. Routine lines are appended 30 seconds after the last one, at most 60 seconds after the first. Warnings, errors and verbose mode use 1 and 5 seconds. | Diagnostic thread, no sync unless the batch has a warning or error |

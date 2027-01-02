@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "property_reader.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -80,7 +81,7 @@ static int event_received(Lipc *handle, const char *name, LipcEvent *event, void
         }                                           \
     } while (0)
 
-int main(void)
+int main(int argc, char **argv)
 {
     const pid_t parent = getppid();
     if (parent == 1 || getppid() != parent) {
@@ -95,6 +96,8 @@ int main(void)
         fprintf(stderr, "Power bridge parent exited during startup\n");
         return 1;
     }
+    if (argc == 2 && strcmp(argv[1], "--properties") == 0)
+        return serve_properties();
     if (pipe2(wake_pipe, O_NONBLOCK | O_CLOEXEC) != 0) {
         perror("Power bridge event pipe");
         return 1;
@@ -149,18 +152,24 @@ int main(void)
     static const struct
     {
         const char *source, *name;
-    } events[] = { { "com.lab126.powerd", "goingToScreenSaver" },
-                   { "com.lab126.powerd", "outOfScreenSaver" },
-                   { "com.lab126.powerd", "readyToSuspend" },
-                   { "com.lab126.powerd", "wakeupFromSuspend" },
-                   { "com.lab126.hal", "usbPlugIn" },
-                   { "com.lab126.volumd", "userstoreIsLikelyToUnMount" } };
+        int required;
+    } events[] = { { "com.lab126.powerd", "goingToScreenSaver", 1 },
+                   { "com.lab126.powerd", "outOfScreenSaver", 1 },
+                   { "com.lab126.powerd", "readyToSuspend", 1 },
+                   { "com.lab126.powerd", "wakeupFromSuspend", 1 },
+                   { "com.lab126.hal", "usbPlugIn", 1 },
+                   { "com.lab126.volumd", "userstoreIsLikelyToUnMount", 1 },
+                   /* These only make the status current before the next poll. */
+                   { "com.lab126.powerd", "charging", 0 },
+                   { "com.lab126.powerd", "notCharging", 0 },
+                   { "com.lab126.wifid", "cmStateChange", 0 } };
 
     for (unsigned i = 0; i < sizeof(events) / sizeof(events[0]); ++i) {
         error = LipcSubscribeExt(handle, events[i].source, events[i].name, event_received, NULL);
         if (error != 0) {
             fprintf(stderr, "Cannot subscribe %s: %d\n", events[i].name, error);
-            goto done;
+            if (events[i].required)
+                goto done;
         }
     }
 
