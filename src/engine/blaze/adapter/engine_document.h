@@ -429,12 +429,19 @@ private:
         return noteReference_.isEmpty() ? anchor_ : noteReference_;
     }
 
+    struct ChapterIndex;
+
     // Sets the current and next entries of `links` around `position`.
-    ChapterSelection chapterAround(const QVector<ChapterLink> &links,
-                                   const QString &position) const;
+    ChapterSelection chapterAround(const QVector<ChapterLink> &links, const QString &position) const
+    {
+        return chapterAround(links, position, chapterIndexFor(links));
+    }
+
+    ChapterSelection chapterAround(const QVector<ChapterLink> &links, const QString &position,
+                                   const ChapterIndex *index) const;
     // The same for one exact place in the source.
-    ChapterSelection chapterAt(const QVector<ChapterLink> &links,
-                               const ldomXPointerEx &current) const;
+    ChapterSelection chapterAt(const QVector<ChapterLink> &links, const ldomXPointerEx &current,
+                               const ChapterIndex *index) const;
     int chapterEndPage(const QVector<ChapterLink> &links, int next) const;
     ChapterSelection chapterSelectionAt(const QVector<ChapterLink> &links, const QString &position,
                                         int page) const;
@@ -899,7 +906,8 @@ private:
                           const std::function<bool()> &current, PageEstimateFraction &value) const;
     // The page in its chapter and the pages of the chapter from the
     // estimate of the pages, when only a part of the book has a layout.
-    void estimateChapterPages(const QVector<ChapterLink> &links, ChapterSelection &result) const;
+    void estimateChapterPages(const QVector<ChapterLink> &links, ChapterSelection &result,
+                              int firstScreen, int endScreen) const;
     QVector<int> chapterBookPages(const QStringList &positions,
                                   const std::function<bool()> &current = {},
                                   bool rangeEndpoints = false, QVector<int> result = {}) const;
@@ -958,6 +966,15 @@ private:
         // evolving estimate, even while the reader stays in the same window.
         quint64 bookPageGeneration = 0;
         QVector<int> bookPages;
+
+        // Only the two ends of the active countdown need screen ownership.
+        struct Boundary
+        {
+            int entry = -1;
+            int screen = -1;
+        };
+
+        mutable Boundary opening, following;
         // Keep resolved DOM positions for this layout. Parsing indexed XPath
         // strings again walks sibling nodes in large single-file songbooks.
         std::shared_ptr<ChapterPositions> positions;
@@ -991,6 +1008,9 @@ private:
     const ChapterIndex &chapterIndex(ChapterIndex &index, const QVector<ChapterLink> &source,
                                      bool toc) const;
     const ChapterIndex *chapterIndexFor(const QVector<ChapterLink> &links) const;
+    int firstChapterScreen(const ChapterIndex &index, int entry) const;
+    void chapterRangeLines(int first, int end, QVector<int> &lines) const;
+    int resolveChapterScreen(const ldomXPointerEx &start, int screen) const;
     ldomXPointerEx chapterOpeningHeading(const ChapterLink &link,
                                          const ldomXPointerEx &target) const;
     ldomXPointerEx chapterPosition(const QVector<ChapterLink> &links, int entry) const;

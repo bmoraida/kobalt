@@ -395,7 +395,10 @@ void twoColumnLabels()
                     "Cannot return to the first chapter");
             const auto first = reader.chapterProgress();
             expect(first.page, 1, "first chapter page");
-            expect(first.pages, (before + 1) / 2, "first chapter total");
+            // Returning to the first item opens a layout with both chapters.
+            // On an odd split the second chapter wins the equal spread.
+            expect(reader.chapters()[1].page, before / 2, "second chapter opening");
+            expect(first.pages, before / 2, "first chapter total");
         }
     }
 }

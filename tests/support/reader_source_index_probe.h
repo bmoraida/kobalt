@@ -29,6 +29,14 @@ struct ReaderSourceIndexProbe
 
     static const void *currentView(const EngineDocument &model) { return model.engine_.get(); }
 
+    static int countdownBoundary(const EngineDocument &model, int entry)
+    {
+        const auto &index = model.contentsIndex_;
+        if (index.following.entry == entry)
+            return index.following.screen;
+        return index.opening.entry == entry ? index.opening.screen : -1;
+    }
+
     static const void *preparedView(const EngineDocument &model)
     {
         return model.ahead_ ? currentView(*model.ahead_) : nullptr;

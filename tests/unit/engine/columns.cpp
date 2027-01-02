@@ -2,6 +2,7 @@
 #include "check.h"
 #include "epub_fixture.h"
 #include "reader_inputs.h"
+#include "reader_source_index_probe.h"
 #include "support/strings.h"
 #include <QBuffer>
 #include <QGuiApplication>
@@ -180,7 +181,7 @@ void chapterProgress()
             const auto chapters = model.chapters();
             require(chapters.size() == 2 && chapters[1].page == firstColumns / 2,
                     "Chapter fixture lost its column boundary");
-            const int firstScreens = firstColumns == 2 ? 1 : 2;
+            const int firstScreens = firstColumns / 2;
             const int nextScreen = chapters[1].page;
             for (bool supplied : { false, true }) {
                 if (supplied)
@@ -200,9 +201,8 @@ void chapterProgress()
                                     && !model.searchPage("B0", nextScreen).hits.isEmpty(),
                             "Shared screen lost one of its chapters");
                     const auto mixed = model.chapterProgress();
-                    // The first column still belongs to the short chapter,
-                    // regardless of where the table of contents came from.
-                    require(mixed.title == "Short chapter" && mixed.page == 2 && mixed.pages == 2,
+                    // The second column has more visible lines than the first.
+                    require(mixed.title == "Next chapter" && mixed.page == 1 && mixed.pages == 7,
                             "Shared-screen chapter label or page count changed");
                 }
                 require(model.goTo(chapters[1].position), "Cannot open the next chapter");
@@ -224,8 +224,8 @@ void chapterProgress()
                         "Chapter pages stayed grouped after switching to one column");
                 require(model.applyAppearance(kobalt::appearance::Patch({ { "columns", 2 } }),
                                               { 1000, 800 })
-                                && model.go(0) && model.chapterProgress().pages == 2,
-                        "Chapter total lost its shared screen after reflow");
+                                && model.go(0) && model.chapterProgress().pages == 1,
+                        "Reflow must recompute which chapter owns the spread");
             }
         }
 }
@@ -284,17 +284,19 @@ void midColumnChapterProgress(bool twoColumns, bool rtl, bool startsOnNewColumn 
             const auto position = paragraphPosition(paragraph);
             require(whole.goTo(position) && partial.goTo(position),
                     "The layouts did not open the same text");
-            const int firstPage =
-                    paragraph < 4 ? 0 : (paragraph < 7 ? links[0].page : links[1].page);
-            const int total = paragraph < 4 ? frontPages : (paragraph < 7 ? firstPages : lastPages);
-            const auto title =
-                    paragraph < 4 ? front : (paragraph < 7 ? links[0].title : links[1].title);
+            const bool inFront = whole.page() < links[0].page;
+            const bool inLast = whole.page() >= links[1].page;
+            const int firstPage = inFront ? 0 : links[inLast ? 1 : 0].page;
+            const int total = inFront ? links[0].page
+                    : inLast          ? lastPages
+                                      : links[1].page - links[0].page;
+            const auto title = inFront ? front : links[inLast ? 1 : 0].title;
             const int chapterPage = whole.page() - firstPage + 1;
             for (auto *reader : { &whole, &partial }) {
                 const auto progress = reader->chapterProgress();
                 require(progress.title == title && progress.pages == total
                                 && progress.page == chapterPage && chapterPage <= total,
-                        "The contents heading excluded a screen shared with earlier text");
+                        "A shared screen must count once, toward the chapter whose heading it shows");
             }
         }
     }
@@ -310,7 +312,8 @@ void chapterOpeningBeforeContentsTarget()
             "Cannot create the illustrated chapter fixture");
     const QByteArray tail = "<p class='new'>Old chapter tail.</p>";
     const QByteArray picture = "<p class='new'><img src='old.png' /></p>";
-    for (const auto &earlier : { QByteArray(), tail, picture }) {
+    const QByteArray paragraph = "<p id='next'>Opening paragraph.</p>";
+    const auto checkOpening = [&](const QByteArray &earlier, const QByteArray &opening) {
         const bool shared = !earlier.isEmpty();
         auto files = chapterBook(1, false);
         files["book.opf"].replace("version='2.0'", "version='3.0'");
@@ -333,11 +336,8 @@ void chapterOpeningBeforeContentsTarget()
                 "</head><body><h2 id='old'>Short chapter</h2>"
                 // The line break leaves white space below the last line of the chapter.
                 "<p>Old chapter text.<br/>\n</p>"
-                + earlier + (shared ? "<h2>" : "<h2 class='new'>")
-                + "<span>Next</span> chapter</h2>\n"
-                  "<p id='next'>Opening paragraph.</p>"
-                  "<p class='new'>Continuation of the story.</p></body></html>";
-        if (!shared) {
+                + earlier + opening + "<p class='new'>Continuation of the story.</p></body></html>";
+        if (!shared && opening.endsWith(paragraph)) {
             auto explicitLinks = files;
             explicitLinks["nav.xhtml"].replace("<span>Part Two</span>",
                                                "<a href='b.xhtml#part'>Part Two</a>");
@@ -381,8 +381,8 @@ void chapterOpeningBeforeContentsTarget()
                     "The chapter opening must follow the first chapter and share its group's target");
             require(reader.go(chapters[0].page), "Cannot open the previous chapter");
             auto progress = reader.chapterProgress();
-            require(progress.pages == (shared ? 2 : 1),
-                    "Only a screen with earlier chapter content belongs to both chapters");
+            require(progress.pages == 1,
+                    ("Wrong previous chapter length before " + opening).constData());
             const auto searchHeading = [&] {
                 int hits = 0;
                 kobalt::SearchBatch batch;
@@ -405,9 +405,10 @@ void chapterOpeningBeforeContentsTarget()
             require(reader.turnInWindow(1) && reader.page() == chapters[2].page,
                     "Cannot turn to the chapter opening");
             progress = reader.chapterProgress();
-            const auto expectedTitle = shared ? "Short chapter" : "Next chapter";
-            const int expectedPage = shared ? 2 : 1;
-            require(progress.title == expectedTitle && progress.page == expectedPage,
+            const auto expectedTitle = "Next chapter";
+            const int expectedPage = 1;
+            require(progress.title == expectedTitle && progress.page == expectedPage
+                            && progress.pages == 2,
                     "The reading position should select the chapter whose content starts the page");
             auto copiedChapters = chapters;
             copiedChapters.detach();
@@ -421,13 +422,17 @@ void chapterOpeningBeforeContentsTarget()
             if (chapterMode) {
                 const auto exact = reader.chapterPageCount();
                 require(exact.paging == kobalt::ChapterProgress::Paging::Exact
-                                && exact.title == expectedTitle && exact.page == expectedPage,
+                                && exact.title == expectedTitle && exact.page == expectedPage
+                                && exact.pages == 2,
                         "The Hybrid count must use the same chapter boundary as the chapter window");
             }
             require(reader.turnInWindow(1), "Cannot turn past the chapter opening");
             progress = reader.chapterProgress();
             require(progress.title == "Next chapter" && progress.page == 2 && progress.pages == 2,
                     "The next chapter must count from its opening screen");
+            require(reader.turnInWindow(-1) && reader.chapterProgress().title == expectedTitle
+                            && reader.chapterProgress().page == expectedPage,
+                    "Turning back must restore the opening screen's chapter");
             require(reader.goToChapter(2, chapters[2].position)
                             && reader.position() == chapters[2].position,
                     "The chapters list must still jump to the publisher's target");
@@ -435,6 +440,15 @@ void chapterOpeningBeforeContentsTarget()
             require(progress.title == "Next chapter" && progress.page == 1 && progress.pages == 2,
                     "The chapter jump must land on the first screen of the chapter");
         }
+    };
+    for (const auto &earlier : { QByteArray(), tail, picture }) {
+        const QByteArray heading = (earlier.isEmpty() ? QByteArray("<h2 class='new'>") : "<h2>")
+                + "<span>Next</span> chapter</h2>\n";
+        checkOpening(earlier, heading + paragraph);
+        checkOpening(earlier, heading + "<p><span id='next'>Opening paragraph.</span></p>");
+        checkOpening(earlier, "<header>" + heading + "</header>" + paragraph);
+        checkOpening(earlier, heading + "<a id='next'></a><p>Opening paragraph.</p>");
+        checkOpening(earlier, heading + "<h3 id='next'>Opening paragraph.</h3>");
     }
 }
 
@@ -464,9 +478,8 @@ void partialLineBeforeChapterOpening()
         hasInk = qGray(image.pixel(x, 0)) < 128;
     require(hasInk, "Expected ink from the previous chapter on the top edge of the page");
     const auto progress = reader.chapterProgress();
-    require(progress.title == "Short chapter",
-            qPrintable(QString("Expected the previous chapter on the shared page, got '%1'")
-                               .arg(progress.title)));
+    require(progress.title == "Next chapter" && progress.page == 1,
+            "The heading wins even when the previous line extends onto the page");
 }
 
 // A position from the platform or a link can name only the file of a chapter,
@@ -486,20 +499,49 @@ void chapterAtFileStart(bool chapterMode, bool rtl, bool vertical)
         const char *name;
         QByteArray body;
         const char *title;
+        const char *screenTitle = nullptr;
     };
 
     const QVector<Opening> openings{
         { "wrapper", "<div id='next'><h2>Heading</h2></div>", "Next chapter" },
         { "heading", "<h2 id='next'>Heading</h2>", "Next chapter" },
+        { "numbered heading", "<h2><span>2 </span><span id='next'>Next chapter</span></h2>",
+          "Next chapter" },
+        { "leading space", "<p>&#160;</p><h2 id='next'>Next chapter</h2>", "Next chapter" },
+        { "space before wrapped heading",
+          "<p>&#160;</p><header><h2>Next chapter</h2></header>"
+          "<p><span id='next'>Words</span></p>",
+          "Next chapter" },
+        { "ornament", "<p>***</p><h2 id='next'>Next chapter</h2>", "Short chapter",
+          "Next chapter" },
+        { "nested opening",
+          "<header><h2>Next chapter</h2></header>"
+          "<p><em><span id='next'>First words.</span></em></p>",
+          "Next chapter" },
+        { "later words", "<h2>Next chapter</h2><p>Earlier text <span id='next'>Next</span></p>",
+          "Short chapter", "Next chapter" },
+        { "intervening picture",
+          "<h2>Next chapter</h2><p><img src='old.png'/>"
+          "<span id='next'>Next</span></p>",
+          "Short chapter", "Next chapter" },
+        { "unrelated heading", "<h2>Appendix</h2><p id='next'>Next</p>", "Short chapter",
+          "Next chapter" },
         { "empty elements", "<p> </p><p><a id='mark'></a></p><h2 id='next'>Heading</h2>",
           "Next chapter" },
         { "hidden text", "<p style='display:none'>Hidden.</p><h2 id='next'>Heading</h2>",
           "Next chapter" },
         { "picture in the chapter", "<div id='next'><img src='old.png'/><h2>Heading</h2></div>",
           "Next chapter" },
-        { "earlier text", "<p>Old chapter tail.</p><h2 id='next'>Heading</h2>", "Short chapter" },
+        { "illustrated heading after tail",
+          "<p>Tail<br/>More<br/>End</p><div id='next'><img src='old.png'/><h2>Heading</h2></div>",
+          "Short chapter", "Next chapter" },
+        { "illustrated majority after tail",
+          "<p>Tail</p><div id='next'><img src='old.png'/><p>First<br/>Second</p></div>",
+          "Short chapter", "Next chapter" },
+        { "earlier text", "<p>Old chapter tail.</p><h2 id='next'>Heading</h2>", "Short chapter",
+          "Next chapter" },
         { "earlier picture", "<p><img src='old.png'/></p><h2 id='next'>Heading</h2>",
-          "Short chapter" },
+          "Short chapter", "Next chapter" },
         { "earlier empty page",
           "<div style='width:40px;height:40px;border:4px solid black;page-break-after:always'>"
           "</div><h2 id='next'>Heading</h2>",
@@ -548,7 +590,8 @@ void chapterAtFileStart(bool chapterMode, bool rtl, bool vertical)
             auto copied = chapters;
             copied.detach();
             const auto scanned = reader.chapterSelection(copied);
-            require(progress.title == opening.title,
+            const auto screenTitle = opening.screenTitle ? opening.screenTitle : opening.title;
+            require(progress.title == screenTitle,
                     qPrintable(fail(qPrintable("the header shows " + progress.title))));
             require(reader.chapterTitle(position) == opening.title,
                     qPrintable(fail("a label names another chapter")));
@@ -583,6 +626,23 @@ void chapterAtFileStart(bool chapterMode, bool rtl, bool vertical)
     require(reader.goTo("/body/DocFragment[2]") && reader.chapterSelection(chapters).current == 1,
             "The file start must select the last entry before its first text");
 
+    // An opening must not move across a separate destination, even when
+    // both entries lead to the same words.
+    for (const auto *opening :
+         { "<h2>Next chapter</h2><p id='group'><span id='next'>Words</span></p>",
+           "<h2 id='group'>2 <span id='next'>Next chapter</span></h2>" }) {
+        auto nested = bookWith(opening);
+        nested["toc.ncx"].replace("src='a.xhtml'", "src='b.xhtml#group'");
+        kobalt::EngineDocument opened(kobalt::test::readerFonts());
+        openBook(opened, nested);
+        const auto entries = opened.chapters();
+        require(entries.size() == 2, "Expected two explicit destinations on the same page");
+        for (const int index : { 0, 1 })
+            require(opened.goToChapter(index, entries[index].position)
+                            && opened.chapterSelection(entries).current == index,
+                    "Moving an opening crossed a distinct contents entry");
+    }
+
     // Text before the first entry is front matter. Without such text, the
     // start of the file belongs to the entry.
     for (const bool earlier : { false, true }) {
@@ -592,10 +652,110 @@ void chapterAtFileStart(bool chapterMode, bool rtl, bool vertical)
         kobalt::EngineDocument opened(kobalt::test::readerFonts());
         openBook(opened, front);
         require(opened.goTo("/body/DocFragment[2]"), "Cannot open the front matter fixture");
-        require(opened.chapterProgress().title
+        require(opened.chapterProgress().title == "Next chapter",
+                "The first chapter heading owns the screen even after a preface");
+        require(opened.chapterTitle(opened.position())
                         == (earlier ? kobalt::strings::get("reader.front_matter")
                                     : QString("Next chapter")),
                 "Only text before the first entry is front matter");
+    }
+}
+
+void sharedChapterCountdown()
+{
+    for (const QByteArray &opening :
+         { QByteArray("<div id='next'><h2>Next chapter</h2></div>"),
+           QByteArray("<h2><span id='next'>Next chapter</span></h2>"),
+           QByteArray("<h2>Next chapter</h2><p class='new' id='next'>Opening.</p>") }) {
+        const int columns = opening.contains("class='new'") ? 2 : 1;
+        auto files = chapterBook(1, false);
+        files["book.opf"].replace("<itemref idref='a'/>", "");
+        files["toc.ncx"].replace("src='a.xhtml'", "src='b.xhtml#old'");
+        files["toc.ncx"].replace("src='b.xhtml'", "src='b.xhtml#next'");
+        files["b.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><head>"
+                           "<style>.new{page-break-before:always}</style></head><body>"
+                           "<p id='old'>Short chapter.</p>"
+                + QByteArray(columns == 2 ? "<p class='new'>More.</p><p class='new'>Tail.</p>" : "")
+                + "<p>Old<br/>chapter<br/>ends</p>" + opening
+                + "<p class='new'>Continues.</p></body></html>";
+        kobalt::EngineDocument reader(kobalt::test::readerFonts());
+        openResources(reader, files, { { "columns", columns } }, { 1000, 800 });
+        const auto links = reader.chapters();
+        require(links.size() == 2 && links[1].page == columns - 1 && reader.go(links[1].page),
+                "Expected a shared screen with a linked heading");
+        const auto progress = reader.chapterProgress();
+        require(progress.title == "Next chapter" && progress.page == 1 && progress.pages == 2,
+                columns == 1 ? "A short chapter masked the next heading"
+                             : "A column break separated a heading from its paragraph");
+    }
+
+    struct Boundary
+    {
+        int before, after;
+        bool heading, newChapter;
+    };
+
+    for (const Boundary row : { Boundary{ 9, 1, true, true },
+                                { 5, 5, true, true },
+                                { 3, 7, false, true },
+                                { 5, 5, false, true },
+                                { 7, 3, false, false } }) {
+        auto files = chapterBook(1, false);
+        files["toc.ncx"].replace("src='a.xhtml'", "src='b.xhtml#old'");
+        files["toc.ncx"].replace("src='b.xhtml'", "src='b.xhtml#next'");
+        files["b.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><head>"
+                           "<style>p,h2{margin:0}.new{page-break-before:always}</style>"
+                           "</head><body><h2 id='old'>Short chapter</h2>"
+                           "<p class='new'>Last part.</p>"
+                + QByteArray("<p>Earlier text.</p>").repeated(row.before - 1) + "<p>&#160;</p>"
+                + (row.heading ? "<h2 id='next'>Next chapter</h2>"
+                               : "<p id='next'>New <em>chapter</em>.</p>")
+                + QByteArray("<p>New text.</p>").repeated(row.after - 1)
+                + "<p class='new'>Continuation.</p><p class='new'>End.</p></body></html>";
+        for (const bool hybrid : { false, true }) {
+            kobalt::EngineDocument reader(kobalt::test::readerFonts());
+            openResources(reader, files, { { "columns", 1 } }, { 800, 1000 });
+            if (hybrid) {
+                reader.setChapterSlices(25);
+                require(reader.showSpineItems(1, 1)
+                                && reader.prepareFullDocument({})
+                                        == kobalt::Engine::FullDocument::Ready,
+                        "Cannot prepare the shared screen in Hybrid");
+            }
+            const auto links = reader.chapters();
+            require(links.size() == 2 && links[1].page == links[0].page + 1
+                            && reader.go(links[0].page),
+                    "Expected the boundary on the second screen");
+            const int split = row.newChapter ? 1 : 2;
+            require(kobalt::ReaderSourceIndexProbe::countdownBoundary(reader, 1) == -1,
+                    "Building the contents list must not evaluate the chapter countdown");
+            for (const int screen : { 0, 1, 2, 3, 2, 1, 0 }) {
+                const int delta = links[0].page + screen - reader.page();
+                require(!delta || reader.turnInWindow(delta), "Cannot turn across the boundary");
+                const auto check = [&](const kobalt::ChapterProgress &progress) {
+                    const bool next = screen >= split;
+                    require(progress.title == links[next ? 1 : 0].title
+                                    && progress.page == screen + 1 - (next ? split : 0)
+                                    && progress.pages == (next ? 4 - split : split),
+                            qPrintable(
+                                    QString("Boundary %1/%2, heading %3, Hybrid %4, screen %5: %6 %7/%8")
+                                            .arg(row.before)
+                                            .arg(row.after)
+                                            .arg(row.heading)
+                                            .arg(hybrid)
+                                            .arg(screen)
+                                            .arg(progress.title)
+                                            .arg(progress.page)
+                                            .arg(progress.pages)));
+                };
+                check(reader.chapterProgress());
+                if (hybrid)
+                    check(reader.chapterPageCount());
+                require(kobalt::ReaderSourceIndexProbe::countdownBoundary(reader, 1)
+                                == links[0].page + split,
+                        "The countdown must retain the boundary across page turns");
+            }
+        }
     }
 }
 
@@ -714,6 +874,7 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     partialLineBeforeChapterOpening();
+    sharedChapterCountdown();
     alignedChapterSpreads();
     chapterBreakInsideSpineItem();
     nonLinearColumns();

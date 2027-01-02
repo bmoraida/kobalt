@@ -71,15 +71,28 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 - Chapters uses the EPUB's table of contents on every platform. Counting and chapter navigation do not require Nickel's chapter layouts or word-count parser.
 
 - Chapters keeps up to 10,000 total entries, including nested entries and headings without destinations.
-  - The existing nesting-depth limit remains unchanged. Titles and the current chapter use source positions, so separate starts on the same page stay distinct.
-  - If a contents entry links to an opening paragraph just below a matching heading that starts the column, the chapter's title, page count and search scope start at the heading. A heading with its own contents destination stays separate. Selecting an entry jumps to the publisher's link.
-  - A position from Nickel or a link can name only the start of a chapter file. The current chapter is then the chapter of the first visible text or image on that page, the same as after a page turn. An entry that you select stays the current entry.
+  - The existing nesting-depth limit remains unchanged. Selecting an entry jumps to the publisher's link. Separate destinations on one page stay distinct.
+  - A position from Nickel or a link can name only the start of a chapter file. Its source label follows the first visible text or image on that page.
   - Content beyond the entry limit remains readable through page turns and links, but it has no separate chapter-list entry and can retain the last indexed title.
 
 - Nested chapter groups have a plus or minus in a separate cell on the left.
   - Tap that cell to expand or collapse the group. Tap the title to open the chapter. A heading without a destination can still expand its children. Settings > Controls > Chapter List > Collapsible chapters selects Current section, All chapters or Off.
   - Off shows the full indented list without disclosure buttons. Current section is the default and opens the current chapter's ancestors while keeping other groups collapsed. All chapters opens every group and keeps the disclosure buttons available.
   - Expansion stays while paging or resizing the panel and resets when Chapters opens again. Chapter numbers and page numbers keep their original values. Collapsing groups does not change reading progress or Stats.
+
+## Which chapter owns a shared screen?
+
+On a normal page turn the header and countdown give a screen to one chapter. A two-column spread counts as one screen.
+
+1. If the new chapter's heading appears on the screen, the new chapter wins, even at the bottom. The heading must belong to a contents entry. A matching heading immediately above the linked opening words qualifies. An unrelated subheading does not.
+2. Without a chapter heading, the new chapter wins if it starts early enough to cover at least half the visible text lines. A tie goes to the new chapter. Blank space, margins and illustrations do not vote.
+3. Otherwise the previous chapter keeps the screen. The next screen starts the new countdown at page one.
+
+When several entries start on the same screen, a turn keeps the first visible entry unless the next peer starts with a linked heading. This keeps short entries such as songs distinct. Selecting a specific entry still takes you to its own destination.
+
+The current screen counts as a page left. If the new chapter wins, the preceding screen shows one page left in the old chapter. The shared screen never adds a page to both countdowns. A group and its first subsection can share a countdown while retaining distinct links.
+
+Blaze checks the boundaries of the current countdown using the existing layout. It reuses the result on subsequent turns without drawing another page or inspecting every chapter in advance. Reflow can change which chapter owns a screen. Bookmarks, links and search hits still identify the actual passage, so their chapter labels can differ from the header.
 
 ## Links and footnotes
 

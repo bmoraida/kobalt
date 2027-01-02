@@ -2294,7 +2294,8 @@ bool EngineDocument::goToFraction(double fraction)
 }
 
 void EngineDocument::estimateChapterPages(const QVector<ChapterLink> &links,
-                                          ChapterSelection &result) const
+                                          ChapterSelection &result, int firstScreen,
+                                          int endScreen) const
 {
     // A chapter can start or end in text that has no layout. Its pages
     // then come from the estimate, as the page numbers of the book do.
@@ -2315,12 +2316,14 @@ void EngineDocument::estimateChapterPages(const QVector<ChapterLink> &links,
         if (reference >= 0)
             pages[0] += page() - reference;
     }
-    const int first = qMin(pages[0], pages[1]);
+    const auto &entry = links[result.current];
+    const int offset = entry.page >= 0 && firstScreen > entry.page;
+    const int first = qMin(pages[0], pages[1] + offset);
     int last = qRound(pageMap().total());
     if (result.next >= 0) {
         const auto &next = links[result.next];
-        const bool shared = next.page >= 0 && chapterEndPage(links, result.next) > next.page;
-        last = pages[2] > 0 ? pages[2] - (shared ? 0 : 1) : pages[0];
+        const bool keepScreen = next.page >= 0 && endScreen > next.page;
+        last = pages[2] > 0 ? pages[2] - (keepScreen ? 0 : 1) : pages[0];
     }
     last = qMax(first, last);
     result.pages = last - first + 1;

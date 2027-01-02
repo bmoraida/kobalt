@@ -3149,11 +3149,11 @@ static bool previousShownCharacter(ldomXPointerEx &position)
     return false;
 }
 
-// The first visible text or image in or after an element. Empty for a position
-// in text or on an image, which already is content.
+// The first visible text or image in or after an element or a blank text node.
 static ldomXPointerEx firstContentFrom(const ldomXPointerEx &position)
 {
-    if (!position.isElement() || position.isImage() || position.getOffset() > 0)
+    if (position.isImage() || position.getOffset() > 0
+        || (position.isText() && !qstring(position.getNode()->getText()).trimmed().isEmpty()))
         return {};
     auto content = position;
     while (content.nextTextOrImage()) {
@@ -3164,44 +3164,263 @@ static ldomXPointerEx firstContentFrom(const ldomXPointerEx &position)
     return {};
 }
 
+static bool isChapterHeading(const ldomXPointerEx &position)
+{
+    const auto tag = position.getNode()->getNodeId();
+    return tag >= el_h1 && tag <= el_h6;
+}
+
+// A contents link can name the first span of the opening paragraph, an
+// empty anchor, or the subtitle. Walk out through first children only.
+// Even a single earlier word or illustration makes a later link distinct.
+static ldomXPointerEx precedingHeading(ldomXPointerEx position)
+{
+    for (;;) {
+        if (position.prevSibling()) {
+            if (position.getNode()->getNodeId() == el_header && !position.lastChild())
+                return {};
+            if (position.isText() && qstring(position.getNode()->getText()).trimmed().isEmpty())
+                continue;
+            return isChapterHeading(position) ? position : ldomXPointerEx();
+        }
+        if (!position.parent() || position.getNode()->getNodeId() == el_body
+            || isChapterHeading(position))
+            return {};
+    }
+}
+
 ldomXPointerEx EngineDocument::chapterOpeningHeading(const ChapterLink &link,
                                                      const ldomXPointerEx &target) const
 {
-    if (target.isNull() || target.getOffset() != 0 || target.getNode()->getNodeId() != el_p)
+    if (!target.isElement() || target.getOffset() != 0)
         return {};
 
-    // Some EPUBs link to the opening paragraph just after the chapter heading.
-    // Use that heading when it names the entry and starts the column with
-    // the paragraph. A column with earlier text or an image keeps its boundary.
-    auto heading = target;
-    while (heading.prevSibling()) {
-        const auto *node = heading.getNode();
-        if (node->isText() && qstring(node->getText()).trimmed().isEmpty())
-            continue;
-        const auto tag = node->getNodeId();
-        if (tag != el_h1 && tag != el_h2 && tag != el_h3 && tag != el_h4 && tag != el_h5
-            && tag != el_h6)
-            break;
-        const auto title = link.title.simplified();
-        if (title.isEmpty()
-            || title.compare(qstring(node->getText()).simplified(), Qt::CaseInsensitive) != 0)
-            break;
-        const int column = engine_->placedColumn(heading);
-        if (column >= 0 && column == engine_->placedColumn(target)) {
-            const ldomXPointerEx first(engine_->getPageBookmark(column, true, true));
-            if (!first.isNull() && heading.isPathPrefixOf(first)) {
-                // A line crossing the column top can precede its first bookmark.
-                auto previous = heading;
-                lvRect rect;
-                if (previousShownCharacter(previous) && previous.getRect(rect)
-                    && rect.bottom > engine_->getPageList()->get(column)->start)
-                    break;
-                return heading;
-            }
-        }
-        break;
+    const auto title = link.title.simplified();
+    if (title.isEmpty())
+        return {};
+    auto heading = precedingHeading(target);
+    if (heading.isNull()) {
+        // A numbered heading can link just its title after a separate number.
+        heading = target;
+        if (!heading.parent() || !isChapterHeading(heading)
+            || title.compare(qstring(target.getNode()->getText()).simplified(), Qt::CaseInsensitive)
+                    != 0)
+            return {};
+        const auto text = qstring(heading.getNode()->getText()).simplified();
+        if (!text.endsWith(title, Qt::CaseInsensitive))
+            return {};
+        const auto number = text.left(text.size() - title.size()).trimmed();
+        if (number.isEmpty()
+            || !std::all_of(number.cbegin(), number.cend(), [](QChar c) { return c.isDigit(); }))
+            return {};
+    } else if (title.compare(qstring(heading.getNode()->getText()).simplified(),
+                             Qt::CaseInsensitive)
+               != 0) {
+        return {};
     }
-    return {};
+
+    const int screen = engine_->placedPage(heading);
+    if (screen < 0 || screen != engine_->placedPage(target))
+        return {};
+    return heading;
+}
+
+// Count lines in already formatted paragraphs around the chapter opening.
+// Geometry is in document coordinates, including both columns of a spread.
+static bool paragraphLines(const ldomXPointerEx &content, int top, int bottom, QVector<int> &lines)
+{
+    auto *node = content.getFinalNode();
+    if (!node)
+        return false;
+    auto collect = [&](ldomNode *block, const lvRect &box) {
+        RenderRectAccessor format(block);
+        if (!RENDER_RECT_HAS_FLAG(format, INNER_FIELDS_SET) || format.getInnerWidth() <= 0)
+            return false;
+        LFormattedTextRef text;
+        block->renderFinalBlock(text, &format, format.getInnerWidth());
+        if (text.isNull() || text->GetFloatCount() || text->GetOversizedInlineBoxCount())
+            return false;
+        for (int i = 0; i < text->GetLineCount(); ++i) {
+            const auto *line = text->GetLineInfo(i);
+            const int y = box.top + line->y;
+            if (y >= bottom)
+                break;
+            if (y < top)
+                continue;
+            bool ink = false;
+            for (int w = 0; w < line->word_count && !ink; ++w) {
+                const auto &word = line->words[w];
+                if (word.flags & LTEXT_WORD_IS_INLINE_BOX)
+                    return false;
+                if (word.flags & (LTEXT_WORD_IS_PAD | LTEXT_WORD_IS_IMAGE))
+                    continue;
+                const auto *src = text->GetSrcInfo(word.src_text_index);
+                if (!src || (src->flags & LTEXT_SRC_IS_OBJECT) || !src->t.text)
+                    continue;
+                const int end = qMin(int(src->t.len), word.t.start + word.t.len);
+                for (int c = word.t.start; c < end && !ink; ++c)
+                    ink = !QChar::isSpace(src->t.text[c]);
+            }
+            if (ink)
+                lines.append(y);
+        }
+        return true;
+    };
+    lvRect box;
+    node->getAbsRect(box, true);
+    if (!collect(node, box))
+        return false;
+    ldomXPointerEx previous(node, 0), next(node, 0);
+    while (previous.prevVisibleFinal()) {
+        stopPoint();
+        previous.getNode()->getAbsRect(box, true);
+        if (box.bottom <= top)
+            break;
+        if (!collect(previous.getNode(), box))
+            return false;
+    }
+    while (next.nextVisibleFinal()) {
+        stopPoint();
+        next.getNode()->getAbsRect(box, true);
+        if (box.top >= bottom)
+            break;
+        if (!collect(next.getNode(), box))
+            return false;
+    }
+    return true;
+}
+
+// Mixed boxes and vertical writing need the same coordinate transforms as
+// text selection. Restrict that work to the columns of this one screen.
+void EngineDocument::chapterRangeLines(int first, int end, QVector<int> &lines) const
+{
+    lines.clear();
+    for (int column = first; column < end; ++column) {
+        stopPoint();
+        const auto range = engine_->getPageDocumentRange(column);
+        if (range.isNull())
+            continue;
+        const auto *page = engine_->getPageList()->get(column);
+        ldomXPointerEx text(range->getStart());
+        const ldomXPointerEx last(range->getEnd());
+        if (!text.isText() && !text.nextVisibleText())
+            continue;
+        do {
+            if (text.compare(last) >= 0)
+                break;
+            const auto value = text.getNode()->getText();
+            int begin = text.getOffset();
+            int limit = text.getNode() == last.getNode() ? qMin(last.getOffset(), value.length())
+                                                         : value.length();
+            while (begin < limit && QChar::isSpace(value[begin]))
+                ++begin;
+            while (limit > begin && QChar::isSpace(value[limit - 1]))
+                --limit;
+            if (begin >= limit)
+                continue;
+            auto finish = text;
+            text.setOffset(begin);
+            finish.setOffset(limit);
+            LVArray<lvRect> segments;
+            ldomXRange(text, finish).getSegmentRects(segments, false);
+            for (int i = 0; i < segments.length(); ++i) {
+                const auto &rect = segments[i];
+                if (rect.top >= page->start && rect.top < page->start + page->height)
+                    lines.append(rect.top);
+            }
+        } while (text.nextVisibleText());
+    }
+}
+
+int EngineDocument::firstChapterScreen(const ChapterIndex &index, int entry) const
+{
+    const int page = index.links[entry].page;
+    if (page < 0)
+        return page;
+    if (index.following.entry == entry)
+        return index.following.screen;
+    if (index.opening.entry == entry)
+        return index.opening.screen;
+
+    // A group title and its first subsection share the same countdown.
+    int first = entry;
+    while (first > 0 && index.links[first - 1].page == page
+           && index.links[first - 1].depth < index.links[first].depth)
+        --first;
+    const auto &positions = index.progressPositions();
+    int screen = resolveChapterScreen(positions[first], page);
+    if (first != entry && screen != page && positions[first].compare(positions[entry]) != 0)
+        screen = resolveChapterScreen(positions[entry], page);
+    index.opening = index.following;
+    index.following = { entry, screen };
+    return screen;
+}
+
+// Leave content on the first voting text for the line count if no heading wins.
+static bool openingHasHeading(ColumnView &view, ldomXPointerEx &content, int screen)
+{
+    if (content.getNode()->getNodeId() == el_p && content.isFinalNode())
+        return false;
+    auto ancestor = content;
+    do {
+        if (isChapterHeading(ancestor))
+            return true;
+    } while (ancestor.parent());
+
+    if (content.isElement() && !content.isImage())
+        content = firstContentFrom(content);
+    if (content.isImage()) {
+        do {
+            if (!content.nextVisibleText() || view.placedPage(content) != screen) {
+                content = ldomXPointerEx();
+                return false;
+            }
+        } while (qstring(content.getNode()->getText()).trimmed().isEmpty());
+    }
+    if (content.isNull())
+        return false;
+    ancestor = content;
+    while (ancestor.parent()) {
+        if (isChapterHeading(ancestor))
+            return view.placedPage(content) == screen;
+    }
+    return false;
+}
+
+int EngineDocument::resolveChapterScreen(const ldomXPointerEx &start, int screen) const
+{
+    const int first = engine_->firstColumn(screen);
+    if (first < 0 || first >= engine_->getPageList()->length())
+        return screen;
+    const int top = engine_->getPageList()->get(first)->start;
+    auto content = start;
+    lvRect opening;
+    if (start.getNode()->getNodeId() == el_p && start.isFinalNode()) {
+        start.getNode()->getAbsRect(opening, true);
+        if (opening.top <= top)
+            return screen;
+    } else {
+        auto previous = start;
+        if (!previousShownCharacter(previous) || engine_->placedColumn(previous) < first)
+            return screen;
+        if (openingHasHeading(*engine_, content, screen))
+            return screen;
+        if (content.isNull() || !content.getRect(opening))
+            return screen + 1;
+    }
+    QVector<int> lines;
+    const int end = first + engine_->columnCount(screen);
+    if (end <= first || end > engine_->getPageList()->length())
+        return screen;
+    const auto *lastPage = engine_->getPageList()->get(end - 1);
+    if (engine_->verticalScreen(screen)
+        || !paragraphLines(content, top, lastPage->start + lastPage->height, lines))
+        chapterRangeLines(first, end, lines);
+    std::sort(lines.begin(), lines.end());
+    lines.erase(std::unique(lines.begin(), lines.end()), lines.end());
+    // In a ten-line spread, line six is the last opening that owns it.
+    const int middle = lines.value(lines.size() / 2, -1);
+    return opening.top <= middle ? screen : screen + 1;
 }
 
 const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &cached,
@@ -3289,12 +3508,21 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &c
         index.order.append(i);
     }
     if (!headings.isEmpty()) {
-        QSet<ldomNode *> linkedNodes;
+        // A span may be its heading's only destination. A second link in
+        // that heading keeps the two positions distinct.
+        QHash<ldomNode *, ldomNode *> linkedNodes;
         for (const int i : index.order) {
             stopPoint();
-            for (auto *node = pointers[i].getNode(); node && !linkedNodes.contains(node);
-                 node = node->getParentNode())
-                linkedNodes.insert(node);
+            auto *target = pointers[i].getNode();
+            for (auto *node = target; node; node = node->getParentNode()) {
+                auto found = linkedNodes.find(node);
+                if (found == linkedNodes.end())
+                    linkedNodes.insert(node, target);
+                else if (!found.value() || found.value() == target)
+                    break;
+                else
+                    found.value() = nullptr;
+            }
         }
         index.openingPositions = std::make_shared<ChapterPositions>(pointers);
         // A group without a destination can inherit its first child's target.
@@ -3304,8 +3532,18 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &c
             stopPoint();
             if (pointers[i].getOffset() != 0)
                 continue;
-            const auto heading = headings.constFind(pointers[i].getNode());
-            if (heading != headings.constEnd() && !linkedNodes.contains(heading.value().getNode()))
+            auto *target = pointers[i].getNode();
+            const auto heading = headings.constFind(target);
+            if (heading == headings.constEnd()
+                || linkedNodes.value(heading.value().getNode(), target) != target)
+                continue;
+            // A paragraph around the title span may itself be a destination.
+            auto parent = pointers[i];
+            while (parent.parent() && parent.compare(heading.value()) > 0) {
+                if (linkedNodes.value(parent.getNode()) != target)
+                    break;
+            }
+            if (parent.compare(heading.value()) <= 0)
                 (*index.openingPositions)[i] = heading.value();
         }
     }
@@ -3547,7 +3785,7 @@ EngineDocument::chapterIndexFor(const QVector<ChapterLink> &links) const
             && index->links.size() == links.size())
             return index;
     for (const auto *index : indexes)
-        if (index->layout == layout && index->openingPositions && index->links == links)
+        if (index->layout == layout && index->links == links)
             return index;
     return nullptr;
 }
@@ -3563,6 +3801,11 @@ ldomXPointerEx EngineDocument::chapterPosition(const QVector<ChapterLink> &links
 int EngineDocument::chapterEndPage(const QVector<ChapterLink> &links, int next) const
 {
     const auto &link = links[next];
+    if (link.page >= 0) {
+        const auto *index = chapterIndexFor(links);
+        if (index)
+            return firstChapterScreen(*index, next);
+    }
     auto position = chapterPosition(links, next);
     if (position.isNull())
         return link.page;
@@ -3598,15 +3841,41 @@ ChapterSelection EngineDocument::chapterSelection(const QVector<ChapterLink> &li
 ChapterSelection EngineDocument::chapterSelectionAt(const QVector<ChapterLink> &links,
                                                     const QString &position, int page) const
 {
-    auto result = chapterAround(links, position);
+    const auto *index = chapterIndexFor(links);
+    auto result = chapterAround(links, position, index);
+    if (index && result.next >= 0 && links[result.next].page == page) {
+        const auto &next = index->progressPositions()[result.next];
+        auto content = next;
+        // Preserve explicit jumps and distinct unheaded entries on one screen.
+        const bool promote = result.current < 0 || links[result.current].page != page
+                ? firstChapterScreen(*index, result.next) == page
+                : links[result.current].position != position
+                        && links[result.next].depth <= links[result.current].depth
+                        && openingHasHeading(*engine_, content, page);
+        if (promote)
+            result = chapterAt(links, next, index);
+    }
+    // When both destinations are on one screen there is only one possible
+    // count. Keep the source selection for distinct entries on that screen.
+    if (result.current >= 0 && result.next >= 0 && links[result.current].page == page
+        && links[result.next].page == page) {
+        result.page = result.pages = 1;
+        return result;
+    }
     if (result.current >= 0) {
         // An entry before the window has no page. The chapter starts with the window.
-        const int first = qMax(0, links[result.current].page);
-        const int end = result.next < 0 ? pages() : chapterEndPage(links, result.next);
+        const int first = qMax(
+                0, index ? firstChapterScreen(*index, result.current) : links[result.current].page);
+        int end = pages();
+        if (result.next >= 0) {
+            end = index ? firstChapterScreen(*index, result.next) : -1;
+            if (end < 0)
+                end = chapterEndPage(links, result.next);
+        }
         const int last = qMax(first, qMin(end, pages()) - 1);
         result.page = qBound(1, page - first + 1, last - first + 1);
         result.pages = last - first + 1;
-        estimateChapterPages(links, result);
+        estimateChapterPages(links, result, first, end);
     }
     return result;
 }
@@ -3644,7 +3913,8 @@ bool EngineDocument::hasChapterPlace(const ChapterLink &link, const ldomXPointer
 }
 
 ChapterSelection EngineDocument::chapterAround(const QVector<ChapterLink> &links,
-                                               const QString &position) const
+                                               const QString &position,
+                                               const ChapterIndex *index) const
 {
     if (!engine_)
         return {};
@@ -3652,11 +3922,10 @@ ChapterSelection EngineDocument::chapterAround(const QVector<ChapterLink> &links
     const ldomXPointerEx pointer(doc->createXPointer(cre(position)));
     if (pointer.isNull())
         return {};
-    const auto result = chapterAt(links, pointer);
-    // Nickel and links can give the start of a file, while the entry points to
-    // an element inside it. The chapter is then the one of the first content,
-    // as after a page turn. A selected entry keeps its own position.
-    if (result.next < 0 || !pointer.isElement() || !inWindow(pointer.getNode())
+    const auto result = chapterAt(links, pointer, index);
+    // A file link or a page starting with a blank paragraph can land before
+    // the first visible content. A selected entry keeps its own position.
+    if (result.next < 0 || pointer.getOffset() > 0 || !inWindow(pointer.getNode())
         || (result.current >= 0 && links[result.current].position == position))
         return result;
     const auto content = [&] {
@@ -3669,17 +3938,17 @@ ChapterSelection EngineDocument::chapterAround(const QVector<ChapterLink> &links
     if (content.isNull() || chapterPosition(links, result.next).compare(content) > 0
         || engine_->placedPage(content) != engine_->placedPage(pointer))
         return result;
-    return chapterAt(links, content);
+    return chapterAt(links, content, index);
 }
 
 ChapterSelection EngineDocument::chapterAt(const QVector<ChapterLink> &links,
-                                           const ldomXPointerEx &current) const
+                                           const ldomXPointerEx &current,
+                                           const ChapterIndex *index) const
 {
     ChapterSelection result;
     auto *doc = engine_->getDocument();
     // Lists from chapters() and chapterGraph() for this layout are sorted
     // already, so a binary search compares only a few retained positions.
-    const auto *index = chapterIndexFor(links);
     if (index && index->sorted && index->links.constData() == links.constData()) {
         const auto &order = index->order;
         int low = 0, high = order.size();

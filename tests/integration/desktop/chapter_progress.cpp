@@ -12,9 +12,12 @@ void DesktopTests::headerFooterChapterOpening_data()
 {
     QTest::addColumn<int>("mode");
     QTest::addColumn<bool>("publisherPages");
-    QTest::newRow("accurate") << 0 << false;
-    QTest::newRow("hybrid") << 2 << false;
-    QTest::newRow("publisher-pages") << 0 << true;
+    QTest::addColumn<bool>("linkedSpan");
+    QTest::newRow("accurate") << 0 << false << false;
+    QTest::newRow("hybrid") << 2 << false << false;
+    QTest::newRow("publisher-pages") << 0 << true << false;
+    QTest::newRow("accurate-span") << 0 << false << true;
+    QTest::newRow("hybrid-span") << 2 << false << true;
 }
 
 // The first normal turn onto a chapter heading updates both header fields.
@@ -22,11 +25,13 @@ void DesktopTests::headerFooterChapterOpening()
 {
     using namespace headerfooter;
     QFETCH(bool, publisherPages);
+    QFETCH(bool, linkedSpan);
     Fixture fixture(false);
     QVERIFY(fixture.prepared);
     auto layout = presetLayout(Preset::Default);
     layout.slotFields[0] = Field::Chapter;
-    layout.slotFields[2] = Field::ChapterPage;
+    layout.slotFields[2] = linkedSpan ? Field::ChapterPagesLeft : Field::ChapterPage;
+    layout.uppercase[2] = false;
     layout.slotFields[4] = Field::BookPage;
     layout.uppercase[0] = false;
     auto preferences = storage::readJson(fixture.paths.preferences());
@@ -50,6 +55,11 @@ void DesktopTests::headerFooterChapterOpening()
                                     "<li><a href='text.xhtml#old'>42</a></li></ol></nav>") } },
             "<itemref idref='text.xhtml'/>");
     files["book.opf"].replace("id=\"nav.xhtml\"", "id=\"nav.xhtml\" properties=\"nav\"");
+    if (linkedSpan) {
+        files["text.xhtml"].replace("<p id='next'>Opening paragraph.</p>",
+                                    "<p><span id='next'>Opening paragraph.</span></p>");
+        QVERIFY(files["text.xhtml"].contains("<span id='next'>"));
+    }
     QVERIFY(writeBook(fixture.directory.path(), "opening.epub", files));
 
     QFETCH(int, mode);
@@ -63,7 +73,8 @@ void DesktopTests::headerFooterChapterOpening()
     QTRY_COMPARE(page->slotContents[0].text, QString("Chapter 2"));
     QCOMPARE(fixture.state().contains("book_fraction"), mode == 2);
     if (mode == 0)
-        QTRY_COMPARE(page->slotContents[2].text, QString("1 / 1"));
+        QTRY_COMPARE(page->slotContents[2].text,
+                     linkedSpan ? QString("1 page left") : QString("1 / 1"));
     for (const int step : { 1, 2 }) {
         const auto before = fixture.state().value("position");
         test::skipPageTurnWindow();
@@ -79,7 +90,9 @@ void DesktopTests::headerFooterChapterOpening()
             QVERIFY(fixture.press("readingPage"));
             QCOMPARE(fixture.state().value("position"), position);
         }
-        QTRY_COMPARE(page->slotContents[2].text, QString("%1 / 2").arg(step));
+        const auto countdown = step == 1 ? QString("2 pages left") : QString("1 page left");
+        QTRY_COMPARE(page->slotContents[2].text,
+                     linkedSpan ? countdown : QString("%1 / 2").arg(step));
         if (publisherPages)
             QCOMPARE(page->slotContents[4].text, QString("42"));
         QCOMPARE(page->slotContents[0].text, QString("Chapter 3"));
