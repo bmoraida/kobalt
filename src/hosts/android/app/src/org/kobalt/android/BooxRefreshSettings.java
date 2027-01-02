@@ -122,12 +122,29 @@ final class BooxRefreshSettings {
                 + " turbo=" + refresh.optInt("turbo", -1);
     }
 
-    static void logFastMode() {
+    static void onFocus(KobaltActivity owner) {
         try {
             Class<?> helper = Class.forName("android.onyx.ViewUpdateHelper");
-            Log.i(TAG, "BOOX fast=" + helper.getMethod("isInFastMode").invoke(null)
-                    + ", system fast=" + helper.getMethod("isInSystemFastMode").invoke(null));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            boolean fast = (boolean)helper.getMethod("isInFastMode").invoke(null);
+            boolean system = (boolean)helper.getMethod("isInSystemFastMode").invoke(null);
+            Log.i(TAG, "BOOX fast=" + fast + ", system fast=" + system);
+            if (!fast || system) return;
+            JSONObject app = liveProfile(owner.getPackageName());
+            JSONObject entry = override(app);
+            if (!app.getBoolean("enable") || !preferredGlobal(app)
+                    || (entry != null && !preferredRefresh(entry))) return;
+            Method clear = helper.getMethod("clearAppScopeUpdate", boolean.class);
+            Method appFast = helper.getMethod("isInAppFastMode");
+            owner.runOnUiThread(() -> {
+                try {
+                    if (!owner.hasWindowFocus() || !(boolean)appFast.invoke(null)) return;
+                    clear.invoke(null, false);
+                    Log.i(TAG, "BOOX focus clear, fast=" + helper.getMethod("isInFastMode").invoke(null));
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                    Log.w(TAG, "BOOX focus clear unavailable", error);
+                }
+            });
+        } catch (ReflectiveOperationException | JSONException | RuntimeException | LinkageError error) {
             Log.i(TAG, "BOOX fast mode unavailable");
         }
     }

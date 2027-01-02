@@ -60,6 +60,8 @@ On a test installation with the recommended app profile, check a Speed override 
 
 After **Apply**, reopen Kobalt. Check the reading position and inspect EinkWise before turning pages. The Go 7 should show no refresh profile controls for Kobalt. With Standard and Every chapter selected, turn several pages within one chapter. Check that unchanged headers and footers stay steady. On other Android brands, confirm the prompt and the manual action are absent.
 
+With the recommended profile active and system fast mode off, set the BOOX launcher to Speed. Launch Kobalt, open a book, press Home and resume from the launcher. Check that the launcher retains Speed and that Kobalt logs `BOOX focus clear, fast=false` each time it inherits Speed. Repeat the same turns from HD. The regional rectangles and SDM waveforms should match, with no reset needed from HD. Verify that Kobalt leaves system fast mode and explicit Speed profiles alone. Restore the original launcher setting.
+
 On other Android devices Qt uses a TextureView so the reader can apply its warmth filter. Check the Library after closing a fullscreen book and after rotation. The Library retains the reader frame until the system-bar insets settle or 1.5 seconds elapse, then requests GC. Only the Library draws rules beside the status and navigation bars.
 
 ## Device results and limits
