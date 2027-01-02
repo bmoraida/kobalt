@@ -904,10 +904,9 @@ Damage jsonDamage(const QString &path, qint64 maxBytes, bool schemaRequired, int
     if (!schema.isDouble())
         return Damage::Corrupt;
     const double version = schema.toDouble();
-    if (version == 1 || version == newestSchema)
-        return Damage::None;
-    return version > newestSchema && version == std::floor(version) ? Damage::Incompatible
-                                                                    : Damage::Corrupt;
+    if (version < 1 || version != std::floor(version))
+        return Damage::Corrupt;
+    return version > newestSchema ? Damage::Incompatible : Damage::None;
 }
 
 std::mutex disabledLock;

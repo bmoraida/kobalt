@@ -1366,7 +1366,7 @@ int main(int argc, char **argv)
         const QString backups = recovery.path() + "/backups/";
         execute(recovery.path(), "PRAGMA user_version=5");
         write(recover.preferences(), "{\"schema\":1,");
-        write(recover.syncAccount(), "{\"schema\":3,\"server\":\"https://sync.invented\"}");
+        write(recover.syncAccount(), "{\"schema\":4,\"server\":\"https://sync.invented\"}");
         const auto settingsBytes = bytes(recover.preferences());
         const auto accountBytes = bytes(recover.syncAccount());
         const auto databaseBytes = bytes(recover.database());
