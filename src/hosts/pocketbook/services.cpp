@@ -79,23 +79,22 @@ static void configureBookOpening(ReaderIntegrations &integrations)
 {
     const QString record = associationRecord();
     integrations.showNativeReaderOptions = true;
-    auto current = std::make_shared<bool>(defaultForEpub(userExtensions));
+    auto current = std::make_shared<bool>(isDefaultReader(userExtensions));
     integrations.automaticBookOpening = [current] { return *current; };
     integrations.setAutomaticBookOpening = [current, record](bool enabled,
                                                              std::function<void(bool)> done) {
         static storage::RecordWriter writer(storage::RecordWriter::Delivery::All);
-        writer.post(
-                [record, enabled] { return setDefaultForEpub(userExtensions, record, enabled); },
-                [current, enabled, done = std::move(done)](bool saved) {
-                    qt::invoke(
-                            qApp,
-                            [current, enabled, saved, done] {
-                                if (saved)
-                                    *current = enabled;
-                                done(saved);
-                            },
-                            Qt::QueuedConnection);
-                });
+        writer.post([record, enabled] { return setDefaultReader(userExtensions, record, enabled); },
+                    [current, enabled, done = std::move(done)](bool saved) {
+                        qt::invoke(
+                                qApp,
+                                [current, enabled, saved, done] {
+                                    if (saved)
+                                        *current = enabled;
+                                    done(saved);
+                                },
+                                Qt::QueuedConnection);
+                    });
     };
 }
 

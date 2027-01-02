@@ -65,13 +65,13 @@ Open **Settings → Apps → Kobalt** and choose **Uninstall**. Android removes 
 2. Close Kobalt if it is running. Connect the PocketBook over USB and select **PC Link**. Show hidden files and folders so you can see `system`.
 3. Copy the contents of the extracted `applications` and `system` folders into the matching folders at the top level of the PocketBook's internal storage. Merge folders and replace matching package files. Keep other applications, `applications/kobalt/profile/` and `applications/kobalt/installation/` intact.
 4. Check that `applications/kobalt.app`, `applications/kobalt/` and `system/bin/kobalt.app` are on the drive, outside any folder named after the ZIP.
-5. Eject the PocketBook safely, disconnect USB and open **Applications → Kobalt**. On a fresh installation, **System Integration** may appear once. Choose whether to open EPUB books in Kobalt by default and whether to show Kobalt's Library. Tap **Finish** to return to the launcher, **Continue** to open the Library or **Cancel** to leave both choices unchanged.
+5. Eject the PocketBook safely, disconnect USB and open **Applications → Kobalt**. On a fresh installation, **System Integration** may appear once. Choose whether to open supported books in Kobalt by default and whether to show Kobalt's Library. Tap **Finish** to return to the launcher, **Continue** to open the Library or **Cancel** to leave both choices unchanged.
 
 To update manually, repeat the copy steps with the newer ZIP. To change the reader later, choose **Applications → Kobalt → System Integration** or **More → System Integration** in Kobalt's Library.
 
 #### Remove from PocketBook
 
-1. If Kobalt is the default EPUB reader, turn off **Open EPUB books in Kobalt by default** in **System Integration**. Confirm **Restore defaults** and check that an EPUB opens in the previous reader. Kobalt may still appear in **Open with**.
+1. If Kobalt is the default reader, turn off **Use Kobalt as a default reader** in **System Integration**. Confirm **Restore defaults** and check that an EPUB opens in the previous reader. Remove `kobalt.app` from every reader list in `system/config/extensions.cfg` before deleting the launcher. Keep the other readers.
 2. Close Kobalt and reconnect in **PC Link** mode. Back up `applications/kobalt/` to your computer. This folder contains your profile.
 3. Remove only `applications/kobalt.app`, `system/bin/kobalt.app`, `applications/icons/kobalt-pbec-106x110.bmp` and `applications/icons/kobalt-pbec-106x110_f.bmp`. Once you have verified your backup, remove `applications/kobalt/` and eject safely.
 

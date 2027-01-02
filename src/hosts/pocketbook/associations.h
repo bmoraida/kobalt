@@ -6,11 +6,11 @@ namespace kobalt::pocketbook {
 inline const QString userExtensions = QStringLiteral("/mnt/ext1/system/config/extensions.cfg");
 inline const QString firmwareExtensions = QStringLiteral("/ebrmain/config/extensions.cfg");
 QString associationRecord();
+bool supportsBookFile(const QString &name);
 
 bool hasPriorProfile(const QString &profile);
 bool takeIntegrationOffer(const QString &profile, bool firstLauncherStart,
-                          const QString &extensionsPath, const QString &recordPath,
-                          const QString &firmwarePath = firmwareExtensions);
+                          const QString &extensionsPath, const QString &recordPath);
 
 struct IntegrationChoices
 {
@@ -23,10 +23,9 @@ IntegrationResult selectIntegration(IntegrationChoices before, IntegrationChoice
                                     const std::function<bool(bool)> &saveLibrary,
                                     const QString &extensionsPath, const QString &recordPath,
                                     const QString &firmwarePath = firmwareExtensions);
-// The installer and the app share a restore record for each EPUB extension.
+// The installer and the app share a restore record for each registered extension.
 // Only the user overrides change. Per-book handlers are separate.
-bool defaultForEpub(const QString &extensionsPath,
-                    const QString &firmwarePath = firmwareExtensions);
-bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath, bool enabled,
-                       const QString &firmwarePath = firmwareExtensions);
+bool isDefaultReader(const QString &extensionsPath);
+bool setDefaultReader(const QString &extensionsPath, const QString &recordPath, bool enabled,
+                      const QString &firmwarePath = firmwareExtensions);
 } // namespace kobalt::pocketbook

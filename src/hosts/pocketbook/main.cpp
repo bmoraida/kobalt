@@ -581,8 +581,7 @@ public:
 
     bool openFromHome(const QString &path)
     {
-        if (closing || !QDir::isAbsolutePath(path)
-            || !HomeProgress::supportsFileName(QFileInfo(path).fileName()))
+        if (closing || !QDir::isAbsolutePath(path) || !supportsBookFile(QFileInfo(path).fileName()))
             return false;
         if (transfer.active())
             transfer.finish();
@@ -1274,7 +1273,7 @@ private:
     {
         if (integrationNotice)
             integrationNotice->deleteLater();
-        const IntegrationChoices initial{ defaultForEpub(userExtensions), libraryEnabled };
+        const IntegrationChoices initial{ isDefaultReader(userExtensions), libraryEnabled };
         auto *notice = new Integration(this, start, initial);
         integrationNotice = notice;
         notice->dismissed = [this, fromLibrary] {
@@ -1549,7 +1548,7 @@ int main(int argc, char **argv)
         const auto argument = QString::fromLocal8Bit(argv[i]);
         const QUrl url(argument);
         const auto path = url.isLocalFile() ? url.toLocalFile() : argument;
-        if (pocketbook::HomeProgress::supportsFileName(QFileInfo(path).fileName())) {
+        if (pocketbook::supportsBookFile(QFileInfo(path).fileName())) {
             book = path;
             break;
         }
