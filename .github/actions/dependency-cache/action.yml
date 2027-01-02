@@ -24,4 +24,4 @@ runs:
     - uses: actions/cache@v5
       with:
         path: build/dependency-cache
-        key: deps-v4-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-${{ steps.identity.outputs.sdk }}-${{ steps.identity.outputs.recipe }}-${{ hashFiles('CMakePresets.json') }}${{ inputs.target == 'android' && hashFiles('tools/ci/android-armv7.cmake') || '' }}
+        key: deps-v4-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-${{ steps.identity.outputs.sdk }}-${{ steps.identity.outputs.recipe }}-${{ hashFiles('CMakePresets.json', 'dependencies/release-sources.json') }}${{ inputs.target == 'android' && hashFiles('tools/ci/android-armv7.cmake') || '' }}

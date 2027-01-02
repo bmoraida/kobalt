@@ -80,6 +80,9 @@ int main(int argc, char **argv)
             qputenv("QT_QPA_PLATFORM", "minimal:enable_fonts:freetype");
     }
     FontCopies copies;
+    // Keep screenshot storage through aboutToQuit (SQLite) and Qt's
+    // post routines (diagnostics), including failed screen routes.
+    std::optional<QTemporaryDir> profile;
     Application app(argc, argv);
     app.setApplicationName(QStringLiteral(KOBALT_PROFILE_NAME));
     app.setOrganizationName("Kobalt");
@@ -116,7 +119,6 @@ int main(int argc, char **argv)
     readingPpi.store(300);
     ui::setDensity(300);
     app.setFont(ui::interfaceFont());
-    std::optional<QTemporaryDir> profile;
     if (!screenshot.isEmpty() && !profile.emplace().isValid()) {
         qCritical() << "Could not create screenshot profile:" << profile->errorString();
         return 2;

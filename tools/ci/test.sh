@@ -676,6 +676,7 @@ CI=true KOBALT_PLATFORM_CCACHE=1 CCACHE_MAXSIZE=1000M KOBALT_ANDROID_RELEASE=1 K
     CONTAINER_ENGINE="$scratch/container-engine" KOBALT_TEST_ENGINE_LOG="$scratch/unsigned.log" \
     bash "$exported/cmake/android/build.sh" --unsigned
 grep -F 'CMAKE_CXX_COMPILER_LAUNCHER=/work/build/ci-bin/ccache' "$scratch/unsigned.log" > /dev/null
+grep -F 'KOBALT_PLATFORM_CCACHE=1' "$scratch/unsigned.log" > /dev/null
 grep -F 'CCACHE_MAXSIZE=1000M' "$scratch/unsigned.log" > /dev/null
 grep -F 'KOBALT_UNSIGNED=1' "$scratch/unsigned.log" > /dev/null
 grep -F 'QT_ANDROID_ARMV7_PATH=/qt-armv7' "$scratch/unsigned.log" > /dev/null

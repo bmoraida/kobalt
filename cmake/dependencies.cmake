@@ -59,8 +59,14 @@ function(kobalt_precompile_widgets target)
 
     # ccache requires both exceptions for PCH. Reject time macros and use
     # the source and compiler dependencies instead of preprocessed output.
+    set(sloppiness pch_defines,time_macros)
+    # CI builds immutable sources and orders generated headers through Ninja.
+    # A freshly restored PCH can share a timestamp with its first consumer.
+    if("$ENV{KOBALT_PLATFORM_CCACHE}" STREQUAL "1")
+        string(APPEND sloppiness ",include_file_mtime,include_file_ctime")
+    endif()
     set_property(TARGET ${target} APPEND PROPERTY CXX_COMPILER_LAUNCHER
-        sloppiness=pch_defines,time_macros depend_mode=true)
+        sloppiness=${sloppiness} depend_mode=true)
     target_compile_options(${target} PRIVATE
         "$<$<COMPILE_LANGUAGE:CXX>:-Werror=date-time>"
         "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fpch-deps>"
