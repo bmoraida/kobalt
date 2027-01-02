@@ -164,6 +164,15 @@ The quick check runs the compiler in syntax-only mode. Use `mac-kobo-checks` on 
 
 ### Headless tests and screenshots
 
+For a single view, build the desktop `Kobalt` target and pass `--screenshot` with a [screen route](#mac). For example, on Linux:
+
+```sh
+cmake --build --preset linux --target Kobalt
+build/desktop-linux/Kobalt --screen reader/readingPage/readingMenuSettings/settingsControls/settingsEndOfBook/settingsEndOfBook_ask --screenshot build/finishing.png
+```
+
+This runs the desktop app with Qt’s minimal platform and a temporary profile. It saves the full reader or Library at native resolution, including the application fonts, palette and open panels, then exits. Choose a new filename in an existing directory. An invalid route or failed write returns a nonzero status. No gallery or review server is needed.
+
 Run from the repository root after configuration:
 
 ```sh

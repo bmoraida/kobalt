@@ -3,17 +3,25 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDebug>
+#include <QTextStream>
 #include <QElapsedTimer>
 #include <QMouseEvent>
+#include <QPointer>
 
 namespace kobalt::desktop {
 namespace {
-void follow(QWidget *root, QStringList steps)
+void follow(Window &window, QPointer<QWidget> root, QStringList steps, const ScreenReady &ready)
 {
-    auto *timer = new QTimer(root);
+    auto *timer = new QTimer(&window);
     QElapsedTimer elapsed;
     elapsed.start();
-    QObject::connect(timer, &QTimer::timeout, root, [timer, root, steps, elapsed]() mutable {
+    QObject::connect(timer, &QTimer::timeout, timer, [=]() mutable {
+        if (!root) {
+            timer->stop();
+            QTextStream(stderr) << "Screen closed before reaching: " << steps.first() << Qt::endl;
+            ready(nullptr);
+            return;
+        }
         const auto name = steps.first();
         auto matches = root->findChildren<QWidget *>(name);
         if (root->objectName() == name)
@@ -24,6 +32,7 @@ void follow(QWidget *root, QStringList steps)
             if (steps.size() == 1) {
                 timer->stop();
                 timer->deleteLater();
+                ready(root);
                 qInfo().noquote() << "Opened screen:" << name;
                 return;
             }
@@ -48,32 +57,32 @@ void follow(QWidget *root, QStringList steps)
         }
         if (elapsed.hasExpired(10000)) {
             timer->stop();
-            qCritical().noquote() << "Could not reach screen widget:" << name;
-            QCoreApplication::exit(2);
+            QTextStream(stderr) << "Could not reach screen widget: " << name << Qt::endl;
+            ready(nullptr);
         }
     });
     timer->start(50);
 }
 } // namespace
 
-void openScreen(Window &window, QStringList route, const QString &book)
+void openScreen(Window &window, QStringList route, const QString &book, const ScreenReady &ready)
 {
     if (route.takeFirst() == "library") {
-        follow(window.libraryWidget(), route);
+        follow(window, window.libraryWidget(), route, ready);
         return;
     }
     const auto failure = QObject::connect(
             &window, &Window::bookFailed, &window,
-            [](const QString &error) {
-                qCritical().noquote() << "Could not open screen route book:" << error;
-                QCoreApplication::exit(2);
+            [ready](const QString &error) {
+                QTextStream(stderr) << "Could not open screen route book: " << error << Qt::endl;
+                ready(nullptr);
             },
             Qt::SingleShotConnection);
     QObject::connect(
             &window, &Window::bookOpened, &window,
-            [&window, route, failure] {
+            [&window, route, failure, ready] {
                 QObject::disconnect(failure);
-                follow(window.readerWindow(), route);
+                follow(window, window.readerWindow(), route, ready);
             },
             Qt::SingleShotConnection);
     QTimer::singleShot(0, &window, [&window, book] {

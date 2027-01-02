@@ -16,10 +16,32 @@
 #include <QFileOpenEvent>
 #include <QScreen>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QDir>
 #include <QDebug>
+#include <QTextStream>
+#include <QFile>
+#include <QPixmap>
+#include <optional>
 
 namespace {
+bool saveScreenshot(QWidget *root, const QString &path)
+{
+    QFile output(path);
+    if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        QTextStream(stderr) << "Could not create " << path << ": " << output.errorString()
+                            << Qt::endl;
+        return false;
+    }
+    if (!root->grab().save(&output, "PNG") || !output.flush()) {
+        QTextStream(stderr) << "Could not save PNG " << path << ": " << output.errorString()
+                            << Qt::endl;
+        output.remove();
+        return false;
+    }
+    return true;
+}
+
 class Application final : public QApplication
 {
 public:
@@ -49,6 +71,14 @@ int main(int argc, char **argv)
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "cocoa:fontengine=freetype");
 #endif
+    // Qt selects its platform before QCommandLineParser can process the options.
+    for (int i = 1; i < argc; ++i) {
+        const QByteArray arg(argv[i]);
+        if (arg == "--")
+            break;
+        if (arg == "--screenshot" || arg.startsWith("--screenshot="))
+            qputenv("QT_QPA_PLATFORM", "minimal:enable_fonts:freetype");
+    }
     FontCopies copies;
     Application app(argc, argv);
     app.setApplicationName(QStringLiteral(KOBALT_PROFILE_NAME));
@@ -58,10 +88,14 @@ int main(int argc, char **argv)
     parser.addPositionalArgument("book", "Book to open", "[book]");
     parser.addOption({ "screen", "Press widget IDs in order and stop at the last visible ID.",
                        "library|reader/id/.../destination" });
+    parser.addOption(
+            { "screenshot", "Save the --screen destination as a headless PNG and quit.", "path" });
     parser.process(app);
+    const auto screenshot = parser.value("screenshot");
     const auto books = parser.positionalArguments();
     const auto route = parser.value("screen").split('/');
     if (books.size() > 1
+        || (parser.isSet("screenshot") && (!parser.isSet("screen") || screenshot.isEmpty()))
         || (parser.isSet("screen")
             && (route.size() < 2 || route.contains(QString())
                 || (route.first() != "library" && route.first() != "reader")
@@ -82,7 +116,13 @@ int main(int argc, char **argv)
     readingPpi.store(300);
     ui::setDensity(300);
     app.setFont(ui::interfaceFont());
-    const auto root = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    std::optional<QTemporaryDir> profile;
+    if (!screenshot.isEmpty() && !profile.emplace().isValid()) {
+        qCritical() << "Could not create screenshot profile:" << profile->errorString();
+        return 2;
+    }
+    const auto root = profile ? profile->path()
+                              : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     setDiagnosticSystem(platform::processDiagnosticSystem());
     initializeDiagnostics(root + "/diagnostics");
     bool reset = false;
@@ -90,8 +130,9 @@ int main(int argc, char **argv)
         desktop::Window window(storage::Paths{ root + "/config" },
                                engineFontInputs(assets, {}, root + "/fonts"),
                                placeholderFontFamily(assets, copies));
-        window.resize(window.size().boundedTo(app.primaryScreen()->availableGeometry().size()
-                                              - QSize(80, 80)));
+        if (screenshot.isEmpty())
+            window.resize(window.size().boundedTo(app.primaryScreen()->availableGeometry().size()
+                                                  - QSize(80, 80)));
         app.open = [&window](const QString &path) {
             window.openBook(path);
             window.show();
@@ -109,7 +150,7 @@ int main(int argc, char **argv)
             app.quit();
         });
         window.show();
-        if (qgetenv("KOBALT_ENGINE_MONITOR") == "1") {
+        if (screenshot.isEmpty() && qgetenv("KOBALT_ENGINE_MONITOR") == "1") {
             const QRect available = app.primaryScreen()->availableGeometry();
             window.move(available.topLeft());
             monitor.resize(qMax(640, available.width() - window.frameGeometry().width() - 24),
@@ -120,15 +161,22 @@ int main(int argc, char **argv)
             monitor.show();
         }
         const auto path = app.pending.isEmpty() ? books.value(0) : app.pending;
+        bool routeFailed = !screenshot.isEmpty();
         if (parser.isSet("screen")) {
-            desktop::openScreen(window, route, path);
+            desktop::openScreen(window, route, path, [&](QWidget *screen) {
+                routeFailed =
+                        !screen || (!screenshot.isEmpty() && !saveScreenshot(screen, screenshot));
+                // Let the reader drain before the application exits.
+                if (routeFailed || !screenshot.isEmpty())
+                    window.close();
+            });
         } else if (!path.isEmpty()) {
             QTimer::singleShot(0, &window, [&window, path] { window.openBook(path); });
         }
         const int result = app.exec();
         app.open = {};
         setDiagnosticObserver({});
-        return result;
+        return routeFailed ? 2 : result;
     };
     const int result = run();
     if (reset) {
