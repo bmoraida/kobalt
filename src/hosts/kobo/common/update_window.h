@@ -18,6 +18,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <memory>
 
 namespace kobalt::nickel {
 // Qt's busy indicator animates. A static hatch needs only one e-ink refresh.
@@ -145,6 +146,8 @@ public:
         });
     }
 
+    // A retry prompt can outlive the operation that failed.
+    std::unique_ptr<QObject> power;
     std::function<void()> retry;
     // Runs from the moment the window shows.
     QElapsedTimer shown;
@@ -193,6 +196,8 @@ public:
     void finish(const QString &text, bool failed, bool canRetry = false)
     {
         bar->reset();
+        if (failed)
+            power.reset();
         bar->setVisible(!failed);
         setMessage(text);
         closeButton->setText(strings::get(canRetry ? "about.cancel_update" : "about.update_close"));

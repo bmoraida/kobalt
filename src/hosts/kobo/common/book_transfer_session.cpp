@@ -5,20 +5,10 @@
 #include "native_ui.h"
 #include "platform/api/reader_host_services.h"
 #include "support/qt_compat.h"
-#include "update_wifi.h"
 #include <QTimer>
 #include <utility>
 
 namespace kobalt::nickel {
-namespace {
-// Keep Kobalt's own radio cleanup out of the way, in addition to observing
-// Nickel's power policy. Both holds end as soon as the listener stops.
-struct TransferWifi final : QObject
-{
-    UpdateWifiUse use;
-};
-} // namespace
-
 BookTransferSession::BookTransferSession(library::TransferDialog *view, Scan scan,
                                          std::function<void()> refresh, QObject *parent)
     : QObject(parent), dialog(view), scan(std::move(scan)), refresh(std::move(refresh))
@@ -48,8 +38,7 @@ BookTransferSession::BookTransferSession(library::TransferDialog *view, Scan sca
 void BookTransferSession::start(const QString &address, const QString &directory,
                                 library::TransferCatalog catalog)
 {
-    wifiOwner = std::make_unique<TransferWifi>();
-    protectBookTransfer(wifiOwner.get());
+    wifiOwner = std::make_unique<TransferPower>();
     server.start(address, directory, QStringLiteral("/mnt/onboard"), std::move(catalog));
     observeNativeWifi(wifiOwner.get(), [this](WifiStatus state) {
         if (!state.enabled || !state.connected)

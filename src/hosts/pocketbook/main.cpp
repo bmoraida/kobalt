@@ -134,6 +134,12 @@ public:
                           stagedUpdate = build;
                           tryUpdate();
                       }
+                  },
+                  [] {
+                      if (qApp->applicationState() == Qt::ApplicationActive) {
+                          NetMgrPing();
+                          PostponeTimedPoweroff();
+                      }
                   })),
           sensor(OrientationSensor::create(this)),
           controller(

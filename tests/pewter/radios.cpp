@@ -478,9 +478,9 @@ void transferPower()
 {
     QPointer<QTimer> timer;
     {
-        QObject session;
         calls.clear();
-        nickel::protectBookTransfer(&session);
+        nickel::TransferPower session;
+        require(UpdateWifiUse::active(), "protect Wi-Fi during the transfer");
         const auto expected = QStringList() << "network" << "activity";
         require(calls == expected, "notify both idle clocks immediately");
         timer = session.findChild<QTimer *>();
@@ -491,6 +491,7 @@ void transferPower()
         require(calls == expected, "renew a waiting transfer");
     }
     require(!timer, "closing transfers leaves no power timer");
+    require(!UpdateWifiUse::active(), "release Wi-Fi after the transfer");
     calls.clear();
 }
 

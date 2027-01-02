@@ -8,6 +8,7 @@
 #include "book_transfer_session.h"
 #include "native_network_state.h"
 #include "native_wifi_power.h"
+#include "update_wifi.h"
 #include "library_tab.h"
 #include "library_session.h"
 #include "local_book_path.h"
@@ -390,6 +391,8 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     lifecycle->sleepWorkBlocker = [this]() -> const char * {
         if (transfer && transfer->holdsStandby())
             return "book-transfer";
+        if (!lifecycle->sleepRequested() && UpdateWifiUse::active())
+            return "update";
         if (homeSleep->waitingForFonts())
             return "sleep-fonts";
         if (run.reader && run.reader->pendingNetworkSync())

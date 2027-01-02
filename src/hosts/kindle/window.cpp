@@ -134,7 +134,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                       ? readerota::Restart([this](int, std::function<void()> cancel) {
                             restartAfterUpdate(std::move(cancel));
                         })
-                      : readerota::Restart{})),
+                      : readerota::Restart{},
+              [this] { device->activity(); })),
       controller(
               paths, std::move(fonts), std::move(placeholder),
               [this, exports = paths.directory + QStringLiteral("/exports")] {

@@ -69,7 +69,11 @@ void ReaderUiTests::updateWindowTakesTouch()
     const auto cleanup = qScopeGuard([&window] { delete window; });
     window->setFixedWidth(1264 * 4 / 5);
     int retries = 0;
-    window->retry = [&] { ++retries; };
+    window->power = std::make_unique<QObject>();
+    window->retry = [&] {
+        ++retries;
+        window->power = std::make_unique<QObject>();
+    };
     window->show();
     QVERIFY(QTest::qWaitForWindowExposed(window));
     window->progress(update::Phase::Storage, -1);
@@ -94,12 +98,16 @@ void ReaderUiTests::updateWindowTakesTouch()
         QTest::touchEvent(window.data(), device.get()).release(0, point);
     };
     window->finish(strings::get("about.update_failed"), true, true);
+    QVERIFY(!window->power);
     // The buttons reach the 3 px border.
     QCOMPARE(window->findChild<QPushButton *>("closeUpdate")->mapTo(window.data(), QPoint()).x(),
              3);
     tap("retryDownload");
     QCOMPARE(retries, 1);
+    window->finish(strings::get("about.update_restart_detail"), false);
+    QVERIFY(window->power);
     window->finish(strings::get("about.update_recovery"), true);
+    QVERIFY(!window->power);
     QVERIFY(shows("about.update_recovery"));
     QVERIFY(!window->findChild<QPushButton *>("retryDownload")->isVisible());
     window->finish(strings::get("about.update_failed"), true, true);

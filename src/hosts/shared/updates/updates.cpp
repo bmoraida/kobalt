@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QPointer>
 #include <QThread>
+#include <QTimer>
 #include <QSet>
 #include <QSqlDatabase>
 #include <QFileInfo>
@@ -23,12 +24,21 @@ namespace {
 QSet<QThread *> workers;
 
 template <typename Work, typename Done>
-void run(Work work, Done done)
+void run(QWidget *host, const std::function<void()> &keepAwake, Work work, Done done)
 {
     auto result = std::make_shared<decltype(work())>();
     auto *thread = QThread::create([work, result] { *result = work(); });
     thread->setParent(qApp);
     workers.insert(thread);
+    // The QThread object lives on the GUI thread. Never renew while an offer
+    // or an error is waiting for input, or after the host has gone away.
+    if (keepAwake) {
+        auto *timer = new QTimer(thread);
+        QObject::connect(timer, &QTimer::timeout, host, keepAwake);
+        QObject::connect(thread, &QThread::finished, timer, &QTimer::stop);
+        timer->start(30000);
+        keepAwake();
+    }
     QObject::connect(qApp, &QCoreApplication::aboutToQuit, thread, [thread] {
         mainthread::AllowBlocking closing("application quits");
         mainthread::blocking("Drain reader update");
@@ -116,6 +126,7 @@ public:
         bar->setValue(percent);
     }
 
+    std::unique_ptr<SyncNetwork> connection;
     QWidget *progressRow;
     ui::ProgressBar *bar;
 };
@@ -146,7 +157,8 @@ bool transfer(const Installation &app, const QUrl &feed, const Release &release,
 }
 
 void download(QWidget *window, const Installation &app, const QUrl &feed, const Release &release,
-              const std::shared_ptr<Phase> &phase, const QPalette &palette, Restart restart)
+              const std::shared_ptr<Phase> &phase, const QPalette &palette, Restart restart,
+              const std::function<void()> &keepAwake, const SyncNetworkFactory &network)
 {
     if (!window || *phase != Phase::Idle)
         return;
@@ -157,44 +169,57 @@ void download(QWidget *window, const Installation &app, const QUrl &feed, const 
     notice->raise();
     notice->fitCard();
     const QPointer<UpdateNotice> guard(notice);
-    run([app, feed, release, guard] { return transfer(app, feed, release, guard); },
-        [guard, phase, palette, restart, build = release.build, target = app.target](bool ready) {
-            *phase = ready ? (restart ? Phase::Restarting : Phase::Ready) : Phase::Idle;
-            if (!guard)
-                return;
-            if (ready) {
-                if (restart) {
-                    // Submit the final frame before closing the input barrier.
-                    // A save failure can still require an interactive retry.
-                    guard->descriptionLabel()->setText(strings::get("about.reader_restarting"));
-                    guard->bar->setValue(100);
-                    guard->fitCard();
-                    guard->repaint();
-                }
-                auto *parent = guard->parentWidget();
-                guard->hide();
-                guard->deleteLater();
-                if (restart)
-                    restart(build, [phase, target] {
-                        // Kindle already scheduled this package for the next launch.
-                        *phase = target == Target::Kindle ? Phase::Ready : Phase::Idle;
-                    });
-                else
-                    offerExit(parent, palette);
-                return;
+    const auto finished = [guard, phase, palette, restart, build = release.build,
+                           target = app.target](bool ready) {
+        *phase = ready ? (restart ? Phase::Restarting : Phase::Ready) : Phase::Idle;
+        if (!guard)
+            return;
+        if (ready) {
+            if (restart) {
+                // Submit the final frame before closing the input barrier.
+                // A save failure can still require an interactive retry.
+                guard->descriptionLabel()->setText(strings::get("about.reader_restarting"));
+                guard->bar->setValue(100);
+                guard->fitCard();
+                guard->repaint();
             }
-            guard->descriptionLabel()->setText(strings::get("about.reader_update_failed"));
-            guard->progressRow->hide();
-            guard->primaryButton()->show();
-            guard->dismissed = [guard] {
-                guard->hide();
-                guard->deleteLater();
-            };
-            QObject::connect(guard->primaryButton(), &QPushButton::clicked, guard.data(),
-                             guard->dismissed);
-            guard->fitCard();
-            guard->primaryButton()->setFocus();
-        });
+            auto *parent = guard->parentWidget();
+            guard->hide();
+            guard->deleteLater();
+            if (restart)
+                restart(build, [phase, target] {
+                    // Kindle already scheduled this package for the next launch.
+                    *phase = target == Target::Kindle ? Phase::Ready : Phase::Idle;
+                });
+            else
+                offerExit(parent, palette);
+            return;
+        }
+        guard->descriptionLabel()->setText(strings::get("about.reader_update_failed"));
+        guard->progressRow->hide();
+        guard->primaryButton()->show();
+        guard->dismissed = [guard] {
+            guard->hide();
+            guard->deleteLater();
+        };
+        QObject::connect(guard->primaryButton(), &QPushButton::clicked, guard.data(),
+                         guard->dismissed);
+        guard->fitCard();
+        guard->primaryButton()->setFocus();
+    };
+    // A background check may have borrowed Wi-Fi from a silent sync. Once
+    // the reader accepts the offer, claim the connection before sync releases it.
+    notice->connection = network();
+    notice->connection->prepare(true, [guard, app, feed, release, keepAwake, finished](bool ok) {
+        if (!guard || !ok) {
+            finished(false);
+            return;
+        }
+        run(
+                guard, keepAwake,
+                [app, feed, release, guard] { return transfer(app, feed, release, guard); },
+                finished);
+    });
 }
 } // namespace
 
@@ -234,13 +259,13 @@ void cancelTransfers()
 
 CheckForUpdate updater(QWidget *host, const Installation &app, const QUrl &feed,
                        SyncNetworkFactory network, std::function<QPalette()> palette,
-                       Restart restart)
+                       Restart restart, std::function<void()> keepAwake)
 {
     if (feed.isEmpty() || !network)
         return {};
     auto radio = std::shared_ptr<SyncNetwork>(network());
     auto phase = std::make_shared<Phase>(Phase::Idle);
-    return [window = QPointer<QWidget>(host), app, feed, radio, phase, restart,
+    return [window = QPointer<QWidget>(host), app, feed, radio, network, phase, restart, keepAwake,
             palette](UpdateChannel channel, UpdateCheckMode mode, UpdateOffer done) {
         if (!window)
             return;
@@ -256,36 +281,38 @@ CheckForUpdate updater(QWidget *host, const Installation &app, const QUrl &feed,
                  {});
             return;
         }
-        const auto connected = [window, app, feed, channel, done, phase, restart,
-                                palette](bool ok) {
+        const auto connected = [window, app, feed, channel, done, phase, restart, keepAwake,
+                                network, palette](bool ok) {
             if (!window)
                 return;
             if (!ok) {
                 done(strings::get("about.update_failed"), {});
                 return;
             }
-            run([feed] { return fetchFeed(feed); },
-                [window, app, feed, channel, done, phase, restart,
-                 palette](const QByteArray &bytes) {
-                    if (!window)
-                        return;
-                    Release release;
-                    if (!selectRelease(bytes, channel, app.installed, release, app.target))
-                        done(strings::get("about.update_failed"), {});
-                    else if (!release.build)
-                        done(strings::get("about.update_current"), {});
-                    else
-                        done(strings::get(app.target == Target::PocketBook
-                                                  ? "about.pocketbook_update_offer"
-                                                  : restart ? "about.reader_restart_offer"
-                                                            : "about.reader_update_offer")
-                                     .arg(release.version),
-                             [window, app, feed, release, phase, restart, palette] {
-                                 if (window)
-                                     download(window, app, feed, release, phase, palette(),
-                                              restart);
-                             });
-                });
+            run(
+                    window, keepAwake, [feed] { return fetchFeed(feed); },
+                    [window, app, feed, channel, done, phase, restart, keepAwake, network,
+                     palette](const QByteArray &bytes) {
+                        if (!window)
+                            return;
+                        Release release;
+                        if (!selectRelease(bytes, channel, app.installed, release, app.target))
+                            done(strings::get("about.update_failed"), {});
+                        else if (!release.build)
+                            done(strings::get("about.update_current"), {});
+                        else
+                            done(strings::get(app.target == Target::PocketBook
+                                                      ? "about.pocketbook_update_offer"
+                                                      : restart ? "about.reader_restart_offer"
+                                                                : "about.reader_update_offer")
+                                         .arg(release.version),
+                                 [window, app, feed, release, phase, restart, palette, keepAwake,
+                                  network] {
+                                     if (window)
+                                         download(window, app, feed, release, phase, palette(),
+                                                  restart, keepAwake, network);
+                                 });
+                    });
         };
         if (mode == UpdateCheckMode::Automatic)
             connected(radio->connected());

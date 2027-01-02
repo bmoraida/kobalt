@@ -61,5 +61,5 @@ bool downloadRelease(const Installation &app, const QUrl &feed, const Release &r
 using Restart = std::function<void(int, std::function<void()>)>;
 CheckForUpdate updater(QWidget *host, const Installation &app, const QUrl &feed,
                        SyncNetworkFactory network, std::function<QPalette()> palette,
-                       Restart restart = {});
+                       Restart restart = {}, std::function<void()> keepAwake = {});
 } // namespace kobalt::readerota

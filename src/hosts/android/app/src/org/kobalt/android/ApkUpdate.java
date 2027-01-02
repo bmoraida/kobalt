@@ -34,6 +34,9 @@ final class ApkUpdate {
         progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
         progress.setMessage("Downloading Kobalt update…");
         progress.setCancelable(false);
+        // The download dialog owns the hold through verification. Dismissing it
+        // restores the activity's reading timeout before Android takes over.
+        progress.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         progress.show();
         new Thread(() -> {
             File file = null;

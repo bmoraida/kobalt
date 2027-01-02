@@ -21,7 +21,7 @@
 #  include "support/strings.h"
 #  include "validation_book.h"
 #  include "update_window.h"
-#  include "update_wifi.h"
+#  include "book_transfer_power.h"
 #  include <QGuiApplication>
 #  include <QScreen>
 #  include <memory>
@@ -44,9 +44,12 @@ CheckForUpdate ReaderCoordinator::updateCheck()
                 offer(strings::get("about.update_wifi_failed"), {});
                 return;
             }
+            // The connection prompt and the offer can both wait indefinitely.
+            auto *power = new TransferPower(this);
             environment_.updatePackage(
                     this, update::Operation::Check, {},
-                    [this, epoch, offer, channel](update::Result result) {
+                    [this, epoch, offer, channel, power](update::Result result) {
+                        power->deleteLater();
                         if (epoch != generation || !run.reader)
                             return;
                         if (result.state != update::State::Available) {
@@ -170,6 +173,7 @@ void ReaderCoordinator::showValidationWindow()
     ui::setDensity(currentScreenDensity());
     ui::setLargeText(nativeFontScale());
     auto *window = new UpdateWindow(UpdateWindow::Mode::Validation);
+    window->power = std::make_unique<TransferPower>();
     validationWindow = window;
     connect(this, &QObject::destroyed, window, &QObject::deleteLater);
     window->coverScreen();
@@ -309,8 +313,12 @@ void ReaderCoordinator::verifyUpdateRestart(UpdateWindow *dialog, PackagePermit 
             window->finish(strings::get("about.update_recovery"), true);
         };
         const auto restart = [this, window, permit, stopped](bool allowed) {
-            if (window && (!allowed || !lifecycle->restartInstalledPackage(permit)))
+            if (!window)
+                return;
+            if (!allowed || !lifecycle->restartInstalledPackage(permit))
                 stopped();
+            else if (window)
+                window->power.reset();
         };
         const auto verify = [this, window, permit, stopped, restart, ticket](bool allowed) {
             if (!window)
@@ -423,6 +431,7 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
                 download(false);
                 return;
             }
+            window->power = std::make_unique<TransferPower>();
             // The offer or Retry can stay open past the idle timeout.
             // Reconnect silently behind the modal window, respecting
             // airplane mode. Only a confirmed download can do this.

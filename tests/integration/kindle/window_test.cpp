@@ -260,14 +260,22 @@ CheckForUpdate KindleWindowTests::installUpdate(readerota::Restart restart)
 {
     const readerota::Installation running{ QDir(directory->path()), 1, 2, "a",
                                            readerota::Target::Kindle };
+    auto renewals = std::make_shared<int>(0);
     const auto check = readerota::updater(
             window.get(), running, QUrl("https://example.invalid/release.json"),
             kindle::networkFactories({}, [] { return true; }).sync,
-            [this] { return window->palette(); }, std::move(restart));
+            [this] { return window->palette(); }, std::move(restart),
+            [renewals] {
+                QVERIFY(readerota::transferActive());
+                ++*renewals;
+            });
     check(UpdateChannel::Stable, UpdateCheckMode::Manual,
-          [](QString, std::function<void()> install) {
+          [renewals](QString, std::function<void()> install) {
               QVERIFY(bool(install));
+              QVERIFY(!readerota::transferActive());
+              QCOMPARE(*renewals, 1);
               install();
+              QCOMPARE(*renewals, 2);
           });
     return check;
 }
