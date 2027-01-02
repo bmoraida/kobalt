@@ -8,8 +8,25 @@
 #include <utility>
 
 namespace kobalt::kindle {
+QString wifiAddress()
+{
+#ifdef KOBALT_KINDLE_NATIVE_TESTING
+    return qEnvironmentVariable("KOBALT_KINDLE_TEST_ADDRESS");
+#else
+    const auto wifi = QNetworkInterface::interfaceFromName(QStringLiteral("wlan0"));
+    if (!wifi.flags().testFlag(QNetworkInterface::IsRunning))
+        return {};
+    for (const auto &entry : wifi.addressEntries())
+        if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol && entry.ip().isGlobal())
+            return entry.ip().toString();
+    return {};
+#endif
+}
+
 bool wifiConnected()
 {
+    if (!wifiAddress().isEmpty())
+        return true;
     // The status bar samples LIPC every 15 seconds. At sleep the reader needs
     // the current link and an address, including for a server on the LAN.
     const auto wifi = QNetworkInterface::interfaceFromName(QStringLiteral("wlan0"));

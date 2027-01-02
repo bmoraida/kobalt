@@ -1,6 +1,7 @@
 #include "window.h"
 #include "services.h"
 #include "battery_monitor.h"
+#include "book_transfer.h"
 #include "sleep_wallpapers.h"
 #include "library_tools.h"
 #include "device.h"
@@ -38,6 +39,7 @@
 #include <QWindow>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QStorageInfo>
 #include <QScreen>
 #include <QVBoxLayout>
 #include <utility>
@@ -237,10 +239,22 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     start = new shell::StartScreen(host.display.presentation, store, {}, stack,
                                    available ? folders.join(", ") : libraryRoot,
                                    QGraphicsItem::NoCache);
-    if (libraryOverride.isEmpty()) {
-        start->setLibraryRescanAction(
-                [this, storageRoot] { scanLibrary(store, {}, storageRoot, false); });
-    }
+    rescanLibrary = [this, libraryOverride, storageRoot] {
+        scanLibrary(store, libraryOverride, storageRoot, false);
+    };
+    if (libraryOverride.isEmpty())
+        start->setLibraryRescanAction(rescanLibrary);
+    transfer = std::make_unique<BookTransfer>(*device, host.integrations.dictionaryWifiFallback);
+    transfer->ended = [this](bool books) {
+        transferredBooks |= books;
+        if (std::exchange(closeAfterTransfer, false))
+            QTimer::singleShot(0, this, &QWidget::close);
+        else
+            showTransferredBooks();
+    };
+    start->setTransferAction(
+            { [this, storageRoot](QWidget *owner) { return transferBooks(owner, storageRoot); },
+              [this] { return transferReason(); } });
     if (check)
         start->setUpdates(check);
     start->setLibraryExitAction([this] { close(); });
@@ -459,9 +473,40 @@ void Window::turnOffIdleWifi()
     if (!state.wifiKnown || state.sleeping)
         return;
     const auto traffic = state.wifi.enabled ? wifiTraffic() : WifiTraffic{};
-    if (wifiIdle.expired(state.wifi.enabled, kosync::networkInUse(60000), uptime.elapsed(), traffic)
+    if (wifiIdle.expired(state.wifi.enabled, transfer->running() || kosync::networkInUse(60000),
+                         uptime.elapsed(), traffic)
         && host.hardware.setWifi(false))
         diagnostic("wifi-idle-off");
+}
+
+QString Window::transferReason() const
+{
+    if (closing || finishingSettings || transfer->active() || !pendingOpen.isEmpty()
+        || !controller.idle())
+        return strings::get("transfer.checking");
+    return {};
+}
+
+library::TransferDialog *Window::transferBooks(QWidget *owner, const QString &storageRoot)
+{
+    if (!transferReason().isEmpty())
+        return nullptr;
+    auto books = library::transferCatalog(store, libraryRoot);
+    books.booksDirectory = libraryRoot;
+    // Refuse to write if the storage that holds the Library goes away.
+    const bool mounted = libraryRoot.startsWith(storageRoot + '/')
+            && QStorageInfo(storageRoot).rootPath() == storageRoot;
+    return transfer->show(owner, libraryRoot + QStringLiteral("/Kobalt"),
+                          mounted ? storageRoot : QString(), std::move(books));
+}
+
+void Window::showTransferredBooks()
+{
+    // After an exit, the next start looks for them.
+    if (!device->state().sleeping && !closing
+        && exitReason == ReaderLifecycleController::CloseReason::Interactive
+        && std::exchange(transferredBooks, false))
+        rescanLibrary();
 }
 
 void Window::saveBatteryHistory()
@@ -480,6 +525,8 @@ void Window::sleepingChanged(bool sleeping)
     // A book that is still opening goes to sleep when it is presented.
     auto *reader = controller.reading() ? controller.window() : nullptr;
     if (sleeping) {
+        if (transfer->active())
+            transfer->finish();
         if (reader) {
             reader->sleepReader();
             reader->sleepViewReady();
@@ -491,6 +538,7 @@ void Window::sleepingChanged(bool sleeping)
     } else {
         standby.stop();
         prepareLibraryWallpaper();
+        showTransferredBooks();
         if (windowHandle())
             ::kindle::wakeDisplay(*windowHandle());
         sleepView->hide();
@@ -515,6 +563,7 @@ Window::~Window()
 {
     qApp->removeEventFilter(this);
     standby.stop();
+    transfer->ended = {};
     device->stop();
     platform::setReaderRefreshWindow(nullptr);
     // The start screen's destructor disconnects Store callbacks.
@@ -709,6 +758,15 @@ void Window::interruptClose()
 void Window::closeEvent(QCloseEvent *event)
 {
     readerota::cancelTransfers();
+    if (transfer->active()) {
+        // The receiver must release its files before USB or the launcher takes over.
+        transfer->finish();
+        if (transfer->running()) {
+            closeAfterTransfer = true;
+            event->ignore();
+            return;
+        }
+    }
     if (controller.idle()) {
         // Update Now and Exit Kobalt can both arrive from Library Settings.
         // Firmware shutdown must still be able to interrupt the write.

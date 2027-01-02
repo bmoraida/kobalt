@@ -27,8 +27,8 @@ This guide explains how Kobalt works, what it does with your reading data, how i
 
 ## Send books over Wi-Fi
 
-1. Connect your Kobo or PocketBook and your phone or computer to the same trusted Wi-Fi network. No internet connection is needed. The connection is local and unencrypted. Some guest networks prevent devices from reaching each other.
-2. Choose **More > Transfer Books** in Kobalt Library. With the Library off, choose **Transfer Books** in Manage Kobalt on Kobo or in the Kobalt menu on PocketBook. If needed, PocketBook prompts you to connect.
+1. Connect your Kobo, PocketBook or Kindle and your phone or computer to the same trusted Wi-Fi network. No internet connection is needed. The connection is local and unencrypted. Some guest networks prevent devices from reaching each other.
+2. Choose **More > Transfer Books** in Kobalt Library. With the Library off, choose **Transfer Books** in Manage Kobalt on Kobo or in the Kobalt menu on PocketBook. If needed, PocketBook prompts you to connect. Kindle turns on Wi-Fi and joins a saved network.
 3. Scan the QR code to pair automatically. Or type the numeric address or **http://kobalt.local** shortcut shown on the reader, including any port number, and enter the four-digit PIN. If the shortcut fails, use the numeric address.
 4. On **Send books**, select **Send books to Kobalt** or drop books onto the page. Keep the page open until the transfers finish, then tap **End Wi-Fi Transfer** on your reader.
 

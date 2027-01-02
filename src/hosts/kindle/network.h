@@ -6,6 +6,8 @@
 
 namespace kobalt::kindle {
 bool wifiConnected();
+// The IPv4 address a phone or computer on the same network can reach, if any.
+QString wifiAddress();
 
 struct WifiTraffic
 {

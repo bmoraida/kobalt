@@ -13,6 +13,10 @@ class QStackedWidget;
 class QPushButton;
 class QLabel;
 
+namespace kobalt::library {
+class TransferDialog;
+}
+
 namespace kobalt::shell {
 class StartScreen;
 class WidgetCanvas;
@@ -23,6 +27,7 @@ class BatteryMonitor;
 class Device;
 class SleepWallpapers;
 class LibraryTools;
+class BookTransfer;
 
 class Splash final : public QWidget
 {
@@ -113,6 +118,9 @@ private:
     ReaderLifecycleController controller;
     library::Store store;
     std::unique_ptr<LibraryTools> libraryTools;
+    std::unique_ptr<BookTransfer> transfer;
+    std::function<void()> rescanLibrary;
+    bool transferredBooks = false, closeAfterTransfer = false;
     QString openedKey, libraryRoot, pendingOpen, pendingPosition, pendingFingerprint;
     shell::StartScreen *start;
     shell::WidgetCanvas *canvas;
@@ -138,6 +146,9 @@ private:
     QSize readerPixels() const;
     void sizeCanvas();
     void sleepingChanged(bool sleeping);
+    library::TransferDialog *transferBooks(QWidget *owner, const QString &storageRoot);
+    QString transferReason() const;
+    void showTransferredBooks();
     void turnOffIdleWifi();
     QImage librarySleepFrame() const;
     void prepareLibraryWallpaper();

@@ -124,7 +124,7 @@ Kindle uses the same tracker and [history database](storage.md#battery-history) 
 If Wi-Fi was off when Kobalt started, Kobalt turns it off again after ten minutes without network use (`WifiIdle` in `src/hosts/kindle/network.cpp`). This covers Wi-Fi the user turned on in the reading menu or the Library, and Wi-Fi left on by a manual sync or a dictionary download. Wi-Fi that was already on belongs to the Kindle and stays on.
 
 - The check runs with the status updates while awake. It adds no timer. Time asleep does not count.
-- KOSync and Storyteller requests count as use. So does a minute in which the device sends more than 16 KiB or receives more than 256 KiB, whichever program does it. This covers downloads and a shell session without counting broadcasts.
+- KOSync and Storyteller requests and an open [Transfer Books](#transfer-books-on-kindle) session count as use. So does a minute in which the device sends more than 16 KiB or receives more than 256 KiB, whichever program does it. This covers downloads and a shell session without counting broadcasts.
 - If the interface counters are missing or the first Wi-Fi reading fails, Kobalt leaves Wi-Fi on.
 - A later sync that may turn on Wi-Fi does so again and restores it afterwards.
 
@@ -190,6 +190,15 @@ Kobalt's own silent requests resolve `connectWirelessSilently()` with `dlsym` an
 The session holds standby through the coordinator and protects Wi-Fi from Kobalt's own shutdown requests. On opening and every 30 seconds until the receiver stops, the firmware 4 adapter reports `QEvent::NetworkReplyUpdated` directly to the wireless watchdog and the registered `TimeEvent` type directly to `PowerManager::filter`. The latter updates the last-use time for Nickel's automatic sleep alarm. Neither event is broadcast to other objects. Firmware 6 exposes the same updates directly through `WifiWatchdog::updateLastActivityToNow()` and `PowerManager::updateLastUsed()`. These paths were checked on 4.46.23852 and 6.0.279225. If an interface is missing, its timer remains under Nickel's control.
 
 The session leaves radio and power preferences alone. Explicit sleep stops the listener. USB and shutdown wait for the worker to release its files before continuing.
+
+### Transfer books on Kindle
+
+`src/hosts/kindle/book_transfer.cpp` owns the session.
+
+- **Wi-Fi.** Opening the screen makes an interactive request with the 30-second limit that dictionary downloads use. Airplane mode stays on. A silent sync can no longer turn off the radio it enabled. Afterwards the [idle check](#kindle-idle-wi-fi) applies.
+- **Awake.** While the receiver is open, a three-second check compares the Wi-Fi address and reports activity to `powerd`, at most every 30 seconds. It sets no lasting property, so a crash cannot keep the Kindle awake.
+- **Firewall.** Kindle drops incoming connections. One shell inserts rules for the receiver's port and multicast DNS on `wlan0`, then waits for its input to close before it removes them. This also covers a crash. If the rules cannot be added, the log has the `iptables` error and browsers cannot connect.
+- **End.** Sleep stops the receiver. USB, exit and shutdown wait until it has released its files.
 
 ### What Nickel does when Wi-Fi goes off
 
