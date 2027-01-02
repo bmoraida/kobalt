@@ -542,6 +542,11 @@ void chapterAtFileStart(bool chapterMode, bool rtl, bool vertical)
           "Next chapter" },
         { "earlier picture", "<p><img src='old.png'/></p><h2 id='next'>Heading</h2>",
           "Short chapter", "Next chapter" },
+        { "illustrated paragraph", "<p id='next' style='padding-top:2em'><img src='old.png'/></p>",
+          "Next chapter" },
+        { "illustrated paragraph after tail",
+          "<p>Tail</p><p id='next'><img src='old.png'/></p><p>First<br/>Second</p>",
+          "Short chapter", "Next chapter" },
         { "earlier empty page",
           "<div style='width:40px;height:40px;border:4px solid black;page-break-after:always'>"
           "</div><h2 id='next'>Heading</h2>",
@@ -689,6 +694,113 @@ void sharedChapterCountdown()
                              : "A column break separated a heading from its paragraph");
     }
 
+    for (bool group : { false, true }) {
+        auto files = chapterBook(1, false);
+        files["toc.ncx"].replace("src='a.xhtml'", "src='b.xhtml#old'");
+        files["toc.ncx"].replace("src='b.xhtml'", "src='b.xhtml#part'");
+        files["toc.ncx"].replace(
+                "</navPoint></navMap>",
+                (group ? QByteArray() : QByteArray("</navPoint>"))
+                        + "<navPoint id='c' playOrder='3'><navLabel><text>First section</text></navLabel>"
+                          "<content src='b.xhtml#section'/></navPoint>"
+                        + (group ? "</navPoint>" : "") + "</navMap>");
+        files["b.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><head>"
+                           "<style>p,h2{margin:0}.new{page-break-before:always}</style></head>"
+                           "<body><h2 id='old'>Earlier</h2><p class='new'>Tail</p>"
+                + QByteArray("<p>Earlier text.</p>").repeated(6)
+                + "<p id='part'>Part</p><h2 id='section'>First section</h2>"
+                  "<p class='new'>More</p><p class='new'>End</p></body></html>";
+        if (group) {
+            files["toc.ncx"].replace(
+                    "<navPoint id='b'",
+                    "<navPoint id='brief' playOrder='2'><navLabel><text>Brief</text></navLabel>"
+                    "<content src='b.xhtml#brief'/></navPoint><navPoint id='b'");
+            files["b.xhtml"].replace("<p id='part'>", "<p id='brief'>Brief</p><p id='part'>");
+        }
+        kobalt::EngineDocument reader(kobalt::test::readerFonts());
+        openResources(reader, files, { { "columns", 1 } }, { 800, 1000 });
+        const auto links = reader.chapters();
+        require(links.size() == (group ? 4 : 3) && links[1].page == links.last().page
+                        && reader.go(links[0].page) && reader.chapterProgress().pages == 1,
+                "A later heading must end the previous countdown");
+        for (int i = 1; i <= 3; ++i) {
+            require(reader.turnInWindow(1), "Cannot turn through a shared opening");
+            const auto count = reader.chapterProgress();
+            require(count.page == i && count.pages == 3
+                            && count.title == links[group && i > 1 ? 3 : 2].title,
+                    "Peer and subsection headings must start the countdown on the shared screen");
+        }
+        require(reader.goToChapter(1, links[1].position)
+                        && reader.chapterSelection(links).current == 1,
+                "The explicit destination must remain selected in Contents");
+        const auto jumped = reader.chapterProgress();
+        require(jumped.title == links[2].title && jumped.page == 1 && jumped.pages == 3,
+                "Jumping to an unheaded peer must keep the heading's countdown");
+    }
+
+    for (bool nested : { true, false }) {
+        auto files = chapterBook(1, false);
+        files["toc.ncx"].replace("src='a.xhtml'", "src='b.xhtml#old'");
+        files["toc.ncx"].replace(
+                "<content src='b.xhtml'/></navPoint>",
+                QByteArray("<content src='b.xhtml#part'/>") + (nested ? "" : "</navPoint>")
+                        + "<navPoint id='intro' playOrder='3'><navLabel><text>Intro</text></navLabel>"
+                          "<content src='b.xhtml#intro'/></navPoint>"
+                          "<navPoint id='long' playOrder='4'><navLabel><text>Long</text></navLabel>"
+                          "<content src='b.xhtml#long'/></navPoint>"
+                        + (nested ? "</navPoint>" : ""));
+        files["b.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><head>"
+                           "<style>p,h2{margin:0}.new{page-break-before:always}</style></head>"
+                           "<body><h2 id='old'>Earlier</h2><p class='new'>Tail</p>"
+                + QByteArray("<p>Earlier text.</p>").repeated(6)
+                + (nested ? "<p id='part'>Part</p><p id='intro'>Intro</p>"
+                          : "<h2 id='part'>Part</h2><h2 id='intro'>Intro</h2>")
+                + "<h2 id='long'>Long</h2><p class='new'>More</p><p class='new'>End</p></body></html>";
+        kobalt::EngineDocument reader(kobalt::test::readerFonts());
+        openResources(reader, files, { { "columns", 1 } }, { 800, 1000 });
+        const auto links = reader.chapters();
+        require(links.size() == 4 && links[1].page == links[3].page && reader.go(links[0].page)
+                        && reader.chapterProgress().pages == 1,
+                "Expected three openings after the previous countdown");
+        for (int i = 1; i <= 3; ++i) {
+            require(reader.turnInWindow(1), "Cannot turn through the last heading");
+            const auto count = reader.chapterProgress();
+            require(count.page == i && count.pages == 3
+                            && count.title == links[nested && i == 1 ? 1 : 3].title,
+                    nested ? "A brief first child masked the next subsection"
+                           : "A short heading masked the last headed peer");
+        }
+        require(reader.goToChapter(1, links[1].position)
+                        && reader.chapterSelection(links).current == 1,
+                "A jump must preserve the selected entry");
+        const auto jumped = reader.chapterProgress();
+        require(jumped.page == 1 && jumped.pages == 3
+                        && jumped.title == links[nested ? 1 : 3].title,
+                "A jump must use the same countdown as a turn");
+    }
+
+    {
+        auto files = chapterBook(1, false);
+        files["b.xhtml"].replace("<p style='page-break-before:always'>B0",
+                                 "<h2>Next chapter</h2><p>B0");
+        kobalt::EngineDocument reader(kobalt::test::readerFonts());
+        openResources(reader, files, { { "columns", 2 }, { "chapter_starts_spread", false } },
+                      { 1000, 800 });
+        reader.setChapterSlices(25);
+        require(reader.showSpineItems(0, 1) && reader.go(0), "Cannot show a split spread");
+        while (reader.refinePageEstimate()) { }
+        const auto start = reader.chapterProgress();
+        require(start.title == "Next chapter" && start.page == 1 && reader.turnInWindow(1),
+                "A heading in the second column must own the spread");
+        const auto next = reader.chapterProgress();
+        require(next.page == 2 && next.pages == start.pages,
+                qPrintable(QString("Split spread changed the count from %1/%2 to %3/%4")
+                                   .arg(start.page)
+                                   .arg(start.pages)
+                                   .arg(next.page)
+                                   .arg(next.pages)));
+    }
+
     struct Boundary
     {
         int before, after;
@@ -726,9 +838,16 @@ void sharedChapterCountdown()
             require(links.size() == 2 && links[1].page == links[0].page + 1
                             && reader.go(links[0].page),
                     "Expected the boundary on the second screen");
-            const int split = row.newChapter ? 1 : 2;
             require(kobalt::ReaderSourceIndexProbe::countdownBoundary(reader, 1) == -1,
                     "Building the contents list must not evaluate the chapter countdown");
+            const int split = row.newChapter ? 1 : 2;
+            if (!row.newChapter) {
+                require(reader.goToChapter(1, links[1].position), "Cannot jump to the shared tail");
+                const auto jumped = reader.chapterProgress();
+                require(jumped.title == links[0].title && jumped.page == 2 && jumped.pages == 2,
+                        "A jump must not start a second countdown on the preceding screen");
+                require(reader.go(links[0].page), "Cannot return from the jump");
+            }
             for (const int screen : { 0, 1, 2, 3, 2, 1, 0 }) {
                 const int delta = links[0].page + screen - reader.page();
                 require(!delta || reader.turnInWindow(delta), "Cannot turn across the boundary");

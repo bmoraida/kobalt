@@ -413,6 +413,7 @@ void ReaderLifecycleTests::hybridTurnPreparationDuringExit()
     if (exit == "reading") {
         prep->release.release();
         QTRY_VERIFY(prep->gatedTurnCompleted.load());
+        QTRY_VERIFY(host.session()->state().value("whole_book_ready").toBool());
         QVERIFY(!prep->gateTimedOut.load());
         return;
     }
@@ -469,6 +470,7 @@ void ReaderLifecycleTests::hybridTurnPreparationDuringExit()
     // Resuming reading restarts preparation without another page turn.
     QTRY_VERIFY(host.book() && host.book()->readingActive());
     QTRY_VERIFY(prep->completed.load() >= 1);
+    QTRY_VERIFY(host.session()->state().value("whole_book_ready").toBool());
     QVERIFY(checkQueue());
     QVERIFY(!prep->gateTimedOut.load());
     QCOMPARE(prep->completed.load(), 1);

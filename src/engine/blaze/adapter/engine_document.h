@@ -444,7 +444,7 @@ private:
                                const ChapterIndex *index) const;
     int chapterEndPage(const QVector<ChapterLink> &links, int next) const;
     ChapterSelection chapterSelectionAt(const QVector<ChapterLink> &links, const QString &position,
-                                        int page) const;
+                                        int page, bool header = false) const;
     ChapterProgress chapterProgressAt(const QString &position, int page) const;
     QString linkDestination(ldomNode *target);
     void markKoboLinkDecorations();
@@ -1008,6 +1008,7 @@ private:
     const ChapterIndex &chapterIndex(ChapterIndex &index, const QVector<ChapterLink> &source,
                                      bool toc) const;
     const ChapterIndex *chapterIndexFor(const QVector<ChapterLink> &links) const;
+    int nextHeadingOnScreen(const ChapterIndex &index, int entry, int maxDepth) const;
     int firstChapterScreen(const ChapterIndex &index, int entry) const;
     void chapterRangeLines(int first, int end, QVector<int> &lines) const;
     int resolveChapterScreen(const ldomXPointerEx &start, int screen) const;

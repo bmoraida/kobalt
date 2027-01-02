@@ -1614,7 +1614,7 @@ void EngineDocument::releaseRetired()
     retired_.clear();
     // The next whole-book build can wait indefinitely after a font edit.
     // Release the old layout and parked worker during ordinary idle cleanup.
-    if (full_ || building_ || resized_)
+    if (full_ || building_ || importing_ || resized_)
         discardStaleBuilds(fullDocumentKey(settingsState()));
 }
 
@@ -2206,6 +2206,36 @@ struct EngineDocument::FullBuild
     QString failure;
     std::unique_ptr<ResourceCache::GrowthPause> growthPause;
 
+    // A parked worker must restore its own settings to unwind, then
+    // return the engine to the document that abandoned it.
+    static auto savedGlobals()
+    {
+        const auto mainLanguage = TextLangMan::getMainLang();
+        const auto levels = TextLangMan::koblazeQuoteLevels();
+        const int fontWeight = LVRendGetBaseFontWeight();
+        const float opticalSize = LVRendGetFontOpticalSize();
+        const bool pairKerning = koblazePairKerning();
+        const bool wordWidths = koblazeWordWidths();
+        const bool wordPairs = koblazeWordPairs();
+        const bool plainJoiner = koblazePlainJoiner();
+#  ifdef KOBLAZE_DOCUMENT_FONT_DATA
+        const auto fontSource = documentFontSource;
+#  endif
+        return [=] {
+#  ifdef KOBLAZE_DOCUMENT_FONT_DATA
+            useDocumentFontSource(fontSource);
+#  endif
+            TextLangMan::setMainLang(mainLanguage);
+            TextLangMan::koblazeSetQuoteLevels(levels);
+            LVRendSetBaseFontWeight(fontWeight);
+            LVRendSetFontOpticalSize(opticalSize);
+            koblazeSetPairKerning(pairKerning);
+            koblazeSetWordWidths(wordWidths);
+            koblazeSetWordPairs(wordPairs);
+            koblazeSetPlainJoiner(plainJoiner);
+        };
+    }
+
     // Kobo's Qt 5.2 leaves a default QElapsedTimer uninitialized, and
     // isValid() could then skip the first memory check.
     FullBuild() { memoryCheckTimer.invalidate(); }
@@ -2215,6 +2245,9 @@ struct EngineDocument::FullBuild
         if (!thread)
             return;
         mainthread::blocking("whole-book-build-end");
+        std::function<void()> restore;
+        if (state == State::Parked)
+            restore = savedGlobals();
         {
             // The build unwinds on its own thread, with the engine.
             QMutexLocker lock(&mutex);
@@ -2228,6 +2261,8 @@ struct EngineDocument::FullBuild
         }
         thread->wait();
         delete thread;
+        if (restore)
+            restore();
     }
 
     // Lets the build run until it parks or ends. Called by the thread that
@@ -2277,17 +2312,7 @@ struct EngineDocument::FullBuild
         // document: the stop check, the quote levels of the languages and
         // the cache of parsed books. A chapter that has the engine meanwhile
         // must not write to that cache.
-        const auto mainLanguage = TextLangMan::getMainLang();
-        const auto levels = TextLangMan::koblazeQuoteLevels();
-        const int fontWeight = LVRendGetBaseFontWeight();
-        const float opticalSize = LVRendGetFontOpticalSize();
-        const bool pairKerning = koblazePairKerning();
-        const bool wordWidths = koblazeWordWidths();
-        const bool wordPairs = koblazeWordPairs();
-        const bool plainJoiner = koblazePlainJoiner();
-#  ifdef KOBLAZE_DOCUMENT_FONT_DATA
-        const auto fontSource = documentFontSource;
-#  endif
+        const auto restoreGlobals = savedGlobals();
         StopCheck::suspend();
         // The scopes that this build has open say nothing about the work
         // that has the engine meanwhile.
@@ -2301,22 +2326,10 @@ struct EngineDocument::FullBuild
         changed.wakeAll();
         while (state != State::Running)
             changed.wait(&mutex);
-#  ifdef KOBLAZE_DOCUMENT_FONT_DATA
-        // A different book can use the engine while this one is parked.
-        // Its font files can have the same names and sizes as this book's.
-        useDocumentFontSource(fontSource);
-#  endif
         if (!chapterSource)
             ldomDocCache::koblazeSuspend(false);
         koblazeSwapCancelScopes(&noCancel, &parserCanStop);
-        TextLangMan::setMainLang(mainLanguage);
-        TextLangMan::koblazeSetQuoteLevels(levels);
-        LVRendSetBaseFontWeight(fontWeight);
-        LVRendSetFontOpticalSize(opticalSize);
-        koblazeSetPairKerning(pairKerning);
-        koblazeSetWordWidths(wordWidths);
-        koblazeSetWordPairs(wordPairs);
-        koblazeSetPlainJoiner(plainJoiner);
+        restoreGlobals();
         if (!chapterSource)
             koblazeSetSpineWindow(-1, -1);
         koblazeSetPausePoint(&FullBuild::pausePoint, this);
@@ -2355,6 +2368,7 @@ std::unique_ptr<EngineDocument> EngineDocument::importAhead(const QJsonObject &s
         auto *state = build.get();
         state->chapterSource = source_;
         state->chapterSettings = settings;
+        state->key = fullDocumentKey(settingsState());
         state->size = size_;
         state->document = newSide();
         state->thread = new BuildThread([state] {
@@ -2414,6 +2428,7 @@ void EngineDocument::retire(std::unique_ptr<EngineDocument> old)
     if (old->building_ && old->building_->state == FullBuild::State::Done
         && old->building_->document)
         retired_.push_back(std::move(old->building_->document));
+    old->importing_.reset();
     old->building_.reset();
     for (auto &document : old->retired_)
         retired_.push_back(std::move(document));
@@ -2428,6 +2443,10 @@ bool EngineDocument::fullDocumentReady() const
 
 void EngineDocument::discardStaleBuilds(const QString &key)
 {
+    if (importing_
+        && (importing_->chapterSource != source_ || importing_->size != size_
+            || importing_->key != key))
+        importing_.reset();
     if (full_ && (key != fullKey_ || size_ != fullSize_))
         full_.reset();
     if (building_ && (key != building_->key || size_ != building_->size))
@@ -2446,6 +2465,8 @@ bool EngineDocument::makeRoomForBuild(bool starting)
         lookupUnit_ = {};
         kept_.clear();
     }
+    if (ldomDocument::koblazeFreeDocumentSlots() < reserve)
+        importing_.reset();
     return ldomDocument::koblazeFreeDocumentSlots() >= reserve;
 }
 

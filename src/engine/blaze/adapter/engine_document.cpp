@@ -3349,8 +3349,10 @@ int EngineDocument::firstChapterScreen(const ChapterIndex &index, int entry) con
         --first;
     const auto &positions = index.progressPositions();
     int screen = resolveChapterScreen(positions[first], page);
-    if (first != entry && screen != page && positions[first].compare(positions[entry]) != 0)
-        screen = resolveChapterScreen(positions[entry], page);
+    // Resolve the end of the preceding countdown with the same evidence
+    // as the opening, including a later peer or nested heading.
+    if (screen != page && nextHeadingOnScreen(index, first, -1) >= 0)
+        screen = page;
     index.opening = index.following;
     index.following = { entry, screen };
     return screen;
@@ -3359,8 +3361,6 @@ int EngineDocument::firstChapterScreen(const ChapterIndex &index, int entry) con
 // Leave content on the first voting text for the line count if no heading wins.
 static bool openingHasHeading(ColumnView &view, ldomXPointerEx &content, int screen)
 {
-    if (content.getNode()->getNodeId() == el_p && content.isFinalNode())
-        return false;
     auto ancestor = content;
     do {
         if (isChapterHeading(ancestor))
@@ -3387,6 +3387,35 @@ static bool openingHasHeading(ColumnView &view, ldomXPointerEx &content, int scr
     return false;
 }
 
+int EngineDocument::nextHeadingOnScreen(const ChapterIndex &index, int entry, int maxDepth) const
+{
+    const auto &positions = index.progressPositions();
+    const int page = index.links[entry].page;
+    int peer = -1, heading = -1;
+    // Follow document order, even when the TOC is out of order. Bound
+    // the walk for element offsets with inconsistent comparisons.
+    for (int remaining = index.links.size(); remaining > 0; --remaining) {
+        stopPoint();
+        const int next = chapterAt(index.links, positions[entry], &index).next;
+        if (next < 0 || next == entry || index.links[next].page != page)
+            break;
+        // A group's first subsection can supply its heading. Keep the
+        // group title only along a chain of first children.
+        if (maxDepth < 0 || index.links[next].depth <= maxDepth)
+            peer = next;
+        else if (next != entry + 1 || index.links[next].depth <= index.links[entry].depth)
+            peer = -1;
+        auto content = positions[next];
+        if (peer >= 0 && openingHasHeading(*engine_, content, page)) {
+            if (maxDepth < 0)
+                return peer; // Only checking whether the previous countdown ends here.
+            heading = peer;
+        }
+        entry = next;
+    }
+    return heading;
+}
+
 int EngineDocument::resolveChapterScreen(const ldomXPointerEx &start, int screen) const
 {
     const int first = engine_->firstColumn(screen);
@@ -3395,19 +3424,13 @@ int EngineDocument::resolveChapterScreen(const ldomXPointerEx &start, int screen
     const int top = engine_->getPageList()->get(first)->start;
     auto content = start;
     lvRect opening;
-    if (start.getNode()->getNodeId() == el_p && start.isFinalNode()) {
-        start.getNode()->getAbsRect(opening, true);
-        if (opening.top <= top)
-            return screen;
-    } else {
-        auto previous = start;
-        if (!previousShownCharacter(previous) || engine_->placedColumn(previous) < first)
-            return screen;
-        if (openingHasHeading(*engine_, content, screen))
-            return screen;
-        if (content.isNull() || !content.getRect(opening))
-            return screen + 1;
-    }
+    auto previous = start;
+    if (!previousShownCharacter(previous) || engine_->placedColumn(previous) < first)
+        return screen;
+    if (openingHasHeading(*engine_, content, screen))
+        return screen;
+    if (content.isNull() || !content.getRect(opening))
+        return screen + 1;
     QVector<int> lines;
     const int end = first + engine_->columnCount(screen);
     if (end <= first || end > engine_->getPageList()->length())
@@ -3839,21 +3862,26 @@ ChapterSelection EngineDocument::chapterSelection(const QVector<ChapterLink> &li
 }
 
 ChapterSelection EngineDocument::chapterSelectionAt(const QVector<ChapterLink> &links,
-                                                    const QString &position, int page) const
+                                                    const QString &position, int page,
+                                                    bool header) const
 {
     const auto *index = chapterIndexFor(links);
     auto result = chapterAround(links, position, index);
     if (index && result.next >= 0 && links[result.next].page == page) {
-        const auto &next = index->progressPositions()[result.next];
-        auto content = next;
-        // Preserve explicit jumps and distinct unheaded entries on one screen.
-        const bool promote = result.current < 0 || links[result.current].page != page
-                ? firstChapterScreen(*index, result.next) == page
-                : links[result.current].position != position
-                        && links[result.next].depth <= links[result.current].depth
-                        && openingHasHeading(*engine_, content, page);
-        if (promote)
-            result = chapterAt(links, next, index);
+        const auto &positions = index->progressPositions();
+        const bool entering = result.current < 0 || links[result.current].page != page;
+        if (entering && firstChapterScreen(*index, result.next) == page)
+            result = chapterAt(links, positions[result.next], index);
+        // Contents preserves an explicit destination. The header counts
+        // the same screen whether reached by a jump or by turning.
+        if (result.current >= 0 && links[result.current].page == page && result.next >= 0
+            && links[result.next].page == page
+            && (header || links[result.current].position != position)) {
+            const int heading =
+                    nextHeadingOnScreen(*index, result.current, links[result.current].depth);
+            if (heading >= 0)
+                result = chapterAt(links, positions[heading], index);
+        }
     }
     // When both destinations are on one screen there is only one possible
     // count. Keep the source selection for distinct entries on that screen.
@@ -4086,7 +4114,15 @@ ChapterProgress EngineDocument::chapterPageCount(const std::function<bool()> &cu
 ChapterProgress EngineDocument::chapterProgressAt(const QString &position, int page) const
 {
     const auto links = chapters();
-    auto selected = chapterSelectionAt(links, position, page);
+    auto selected = chapterSelectionAt(links, position, page, true);
+    // A direct jump can land below the last voting line. Keep the link
+    // selected in Contents but give the header to the screen's owner.
+    if (selected.current >= 0 && links[selected.current].page == page) {
+        const auto *index = chapterIndexFor(links);
+        if (index && firstChapterScreen(*index, selected.current) > page)
+            selected = chapterSelectionAt(links, qstring(engine_->getPageBookmark(page).toString()),
+                                          page, true);
+    }
     if (selected.current >= 0) {
         auto title = links[selected.current].title.trimmed();
         if (title.isEmpty())
@@ -4097,8 +4133,9 @@ ChapterProgress EngineDocument::chapterProgressAt(const QString &position, int p
         while (selected.next == selected.current + 1 && links[selected.current].page == page
                && links[selected.next].page == page
                && links[selected.next].depth > links[selected.current].depth) {
-            const auto child = chapterSelectionAt(links, links[selected.next].position, page);
-            if (child.current != selected.next)
+            const auto child = chapterSelectionAt(links, links[selected.next].position, page, true);
+            if (child.current < selected.next
+                || links[child.current].depth != links[selected.next].depth)
                 break;
             selected = child;
         }

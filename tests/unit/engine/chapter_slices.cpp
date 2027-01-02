@@ -24,6 +24,14 @@ struct ReaderLocationProbe
 
     static bool importing(const EngineDocument &model) { return bool(model.importing_); }
 
+    static bool retiredImport(const EngineDocument &model)
+    {
+        for (const auto &old : model.retired_)
+            if (old->importing_)
+                return true;
+        return false;
+    }
+
     static int windowLast(const EngineDocument &model) { return model.windowLast_; }
 
     static QString bodyKey(const EngineDocument &model) { return model.bodyFontKey(); }
@@ -250,7 +258,7 @@ void chapterHandoff()
             "An ordinary turn waited for the next chapter");
 
     // Interrupt inside the import, before a usable next document exists.
-    for (int direction : { -1, 1 }) {
+    for (int direction : { -1, 1, 0 }) {
         EngineDocument fresh(test::readerFonts());
         fresh.setChapterSlices(25);
         open(fresh, files, { 600, 800 }, 1,
@@ -263,7 +271,16 @@ void chapterHandoff()
                     interrupted = interrupted || ReaderLocationProbe::importing(fresh);
                     return !interrupted;
                 },
-                [direction](int next) { return next == direction; });
+                [direction](int next) { return next == (direction ? direction : 1); });
+        if (!direction) {
+            require(ReaderLocationProbe::importing(fresh), "Expected a parked import");
+            require(fresh.setChapterMode(false, {}, {}) && !fresh.partOfBook()
+                            && !ReaderLocationProbe::importing(fresh)
+                            && !ReaderLocationProbe::retiredImport(fresh),
+                    "Layout adoption must unwind the parked chapter before idle cleanup");
+            fresh.releaseRetired();
+            continue;
+        }
         require(interrupted && ReaderLocationProbe::importing(fresh) == (direction == 1)
                         && !ReaderLocationProbe::hasAhead(fresh) && pageRecord(fresh) == before,
                 "Only a forward turn should retain a private import");

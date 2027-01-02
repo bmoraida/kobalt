@@ -2318,7 +2318,7 @@ void EngineDocument::estimateChapterPages(const QVector<ChapterLink> &links,
     }
     const auto &entry = links[result.current];
     const int offset = entry.page >= 0 && firstScreen > entry.page;
-    const int first = qMin(pages[0], pages[1] + offset);
+    const int first = pages[1] + offset;
     int last = qRound(pageMap().total());
     if (result.next >= 0) {
         const auto &next = links[result.next];

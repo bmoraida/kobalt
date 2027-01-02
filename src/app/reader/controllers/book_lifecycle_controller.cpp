@@ -595,6 +595,10 @@ void BookLifecycleController::cancelExit(Cancellation reason)
     ++closeRequest;
     const bool pending = exitPending();
     const bool waiting = attempt.progress == ExitProgress::WaitingForSync;
+    if (attempt.autoFinished && book->finishedHere()) {
+        book->cancelAutoFinish();
+        queueCheckpoint();
+    }
     attempt = {};
     if (pending && host.lifecycle.exitCancelled)
         host.lifecycle.exitCancelled();
@@ -654,9 +658,9 @@ void BookLifecycleController::finishExit()
                 return;
             }
         }
-        if (!attempt.finishResolved && requestFinishChoice())
-            return;
     }
+    if (!attempt.finishResolved && requestFinishChoice())
+        return;
     if (!attempt.timing.started.isValid())
         attempt.timing.started.start();
     diagnostic("exit-save-ready", { { "elapsed_ms", double(attempt.timing.started.elapsed()) } });
@@ -694,18 +698,25 @@ bool BookLifecycleController::requestFinishChoice()
     if (action == "keep_reading")
         return false;
     if (action == "finish") {
-        const bool fromTurn = !exitPending();
-        if (!book->canAutoFinish() || !resolveFinishChoice(true, false))
+        if (!book->canAutoFinish())
             return false;
-        // An exit is already saving after this check. A forward turn starts its own exit.
-        if (fromTurn) {
-            session->cancelPendingTurn();
-            queueCheckpoint();
-            finishExit();
+        if (exitPending()) {
+            if (!book->deviceTransition()) {
+                book->markFinished();
+                attempt.autoFinished = true;
+            }
+            return false;
         }
-        return fromTurn;
+        // Resolve native progress conflicts before committing the finished position.
+        if (!canRequestExit())
+            return false;
+        session->cancelPendingTurn();
+        if (!requestExit())
+            return false;
+        finishExit();
+        return true;
     }
-    if (!book->offerFinish())
+    if (attempt.progress == ExitProgress::LocalOnly || !book->offerFinish())
         return false;
     session->cancelPendingTurn();
     // The question may stay open indefinitely. Sync the passage first, but
@@ -897,6 +908,8 @@ void BookLifecycleController::finishExitNative(quint64 request, const QString &l
         failExit(request, result.message());
         return;
     }
+    if (result.saved())
+        attempt.autoFinished = false;
     // Without a progress write, this ends the session in a short transaction.
     mainthread::AllowBlocking allow("final native progress before storage handoff");
     book->finishReading([this, guard, request](NativeActivityResult activityResult) {

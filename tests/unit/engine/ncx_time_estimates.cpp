@@ -46,7 +46,10 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     auto files = test::songbook(3);
-    files["songs.xhtml"].replace("<body>", "<body><p>Unlisted front matter.</p>");
+    // Give front matter a screen of its own. On a shared screen the
+    // songs own the countdown because they occupy most of the lines.
+    files["songs.xhtml"].replace(
+            "<body>", "<body><p style='page-break-after:always'>Unlisted front matter.</p>");
     const auto control = estimates(files);
     files["toc.ncx"].replace(
             "</navPoint></navMap>",

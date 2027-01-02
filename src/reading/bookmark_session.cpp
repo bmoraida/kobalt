@@ -187,7 +187,11 @@ bool BookmarkSession::sync()
     // There are no source positions to resolve. Queueing a lookup here leaves
     // the first tap after opening or reflow temporarily unable to add a mark.
     if (store->bookmarks().isEmpty()) {
-        preferBookmarkedImages();
+        // Clear any preferences on a retained engine once. Removing the
+        // last bookmark already clears them in save(). Repeating that
+        // request when the estimate changes interrupts Hybrid preparation.
+        if (layout_.isEmpty())
+            preferBookmarkedImages();
         ++lookupRequest_;
         lookup_.clear();
         layout_ = key;

@@ -88,7 +88,7 @@ On a normal page turn the header and countdown give a screen to one chapter. A t
 2. Without a chapter heading, the new chapter wins if it starts early enough to cover at least half the visible text lines. A tie goes to the new chapter. Blank space, margins and illustrations do not vote.
 3. Otherwise the previous chapter keeps the screen. The next screen starts the new countdown at page one.
 
-When several entries start on the same screen, a turn keeps the first visible entry unless the next peer starts with a linked heading. This keeps short entries such as songs distinct. Selecting a specific entry still takes you to its own destination.
+When several entries start on the same screen, the last peer with a linked heading owns the countdown. Without a linked heading, a turn keeps the first visible entry. This keeps short entries such as songs distinct. Selecting a specific entry still takes you to its own destination.
 
 The current screen counts as a page left. If the new chapter wins, the preceding screen shows one page left in the old chapter. The shared screen never adds a page to both countdowns. A group and its first subsection can share a countdown while retaining distinct links.
 

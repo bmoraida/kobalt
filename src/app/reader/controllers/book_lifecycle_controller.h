@@ -172,6 +172,7 @@ private:
         Phase phase = Phase::Idle;
         ExitProgress progress = ExitProgress::Normal;
         bool finishResolved = false;
+        bool autoFinished = false;
         bool checkpointSaved = false, retried = false;
         bool retriedProgress = false;
         ActionTiming timing;

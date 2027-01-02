@@ -143,6 +143,9 @@ public:
     bool offerFinish() const;
     bool canAutoFinish() const;
     void markFinished();
+
+    void cancelAutoFinish() { acceptedFinishedAnchor.clear(); }
+
     // True while the reader stays on the position the user marked as finished.
     bool finishedHere() const;
 

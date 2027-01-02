@@ -670,6 +670,7 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     auto paths = testPaths();
     paths.directory = root.path();
     bool suspended = false;
+    bool syncing = neverAsk && markFinished && !exitRequested;
     if (neverAsk) {
         const auto action = markFinished ? "finish" : "keep_reading";
         QVERIFY(storage::writeJson(paths.preferences(), { { "end_of_book", action } }));
@@ -678,6 +679,7 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
         services.lifecycle.suspended = [&] { return suspended; };
+        services.integrations.nickelSyncing = [&] { return syncing; };
     };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
     host.progress = std::make_shared<test::HostProgress>();
@@ -700,6 +702,21 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
         if (!exitRequested || !markFinished) {
             host.window()->pageButton(1);
             QVERIFY(!host.window()->findChild<QWidget *>("finishBook"));
+        }
+        if (syncing) {
+            QTRY_VERIFY(host.window()->findChild<QPushButton *>("exitWaitForSync"));
+            QVERIFY(clickAt(canvas, QPoint(12, 12)));
+            QVERIFY(host.window()->canReload());
+            QVERIFY(!host.book()->finishedHere());
+            test::skipPageTurnWindow();
+            host.window()->pageButton(1);
+            QTRY_VERIFY(host.window()->findChild<QPushButton *>("exitWaitForSync"));
+            host.progress->publish({ identity, "OEBPS/c3.xhtml#kobo.8.1:7", 200, 1, true });
+            syncing = false;
+            QPushButton *keep = nullptr;
+            QTRY_VERIFY((keep = host.window()->findChild<QPushButton *>("keepPosition"))
+                        && keep->isVisible());
+            QVERIFY(click(canvas, keep));
         }
         if (exitRequested)
             QVERIFY(!host.window()->close());

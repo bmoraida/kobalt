@@ -1320,7 +1320,7 @@
 "settings.end_of_book_description" = "When should Kobalt mark a book as finished?";
 "settings.end_ask" = "Ask to mark as finished";
 "settings.end_ask_description" = "Ask when you close the book in the last 10% or turn past the last page.";
-"settings.end_finish_description" = "Automatically mark the book as finished when you turn past the last page or close the book there. Closing earlier keeps it marked as reading.";
+"settings.end_finish_description" = "Turn past the last page to close the book and mark it as finished. Closing the book on that page also marks it as finished.";
 "settings.end_keep_reading_description" = "Never ask or automatically mark the book as finished. You can mark it as finished manually.";
 "settings.immediately_save_highlight" = "Immediately save highlight";
 "settings.immediately_save_highlight_description" = "Lift your finger to save with the last saved color and style.";

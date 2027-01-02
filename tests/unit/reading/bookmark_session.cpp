@@ -1,5 +1,6 @@
 #include "reader_inputs.h"
 #include "engine_fixtures.h"
+#include "engine/engine_worker.h"
 #include "book_fixtures.h"
 #include "column_pairs_book.h"
 #include "reading/highlight_session.h"
@@ -643,14 +644,18 @@ int main(int argc, char **argv)
         {
             QTemporaryDir emptyRoot;
             require(emptyRoot.isValid(), "Cannot create immediate-bookmark fixture");
+            auto emptyKey = originalKey;
             BookmarkSession empty(
-                    model,
-                    [&] { return bookmarkLayoutKey(model.pages(), model.state(), pageArea); },
-                    emptyRoot.path(), "immediate-bookmark", model.sourceHash(), model.title());
+                    model, [&] { return emptyKey; }, emptyRoot.path(), "immediate-bookmark",
+                    model.sourceHash(), model.title());
             require(empty.available() && empty.writable(),
                     "Immediate bookmark storage is unavailable");
             require(empty.sync() && empty.resolved(),
                     "An empty bookmark list deferred its ready layout");
+            const auto requests = engineWorkRequests();
+            emptyKey = bookmarkLayoutKey(model.pages(), model.state(), QSize(758, 899));
+            require(empty.sync() && empty.resolved() && engineWorkRequests() == requests,
+                    "Updating an empty bookmark layout interrupted the engine");
             bool added = false;
             empty.added = [&] { added = true; };
             require(empty.toggle(model.page()) == BookmarkSession::Toggle::Adding,
