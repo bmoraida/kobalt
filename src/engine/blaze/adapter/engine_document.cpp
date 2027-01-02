@@ -4115,13 +4115,19 @@ ChapterProgress EngineDocument::chapterProgressAt(const QString &position, int p
 {
     const auto links = chapters();
     auto selected = chapterSelectionAt(links, position, page, true);
-    // A direct jump can land below the last voting line. Keep the link
-    // selected in Contents but give the header to the screen's owner.
-    if (selected.current >= 0 && links[selected.current].page == page) {
+    // Keep the preceding chapter's final screen only when a single opening
+    // falls below the midpoint. With multiple openings, the chosen song or
+    // section can have another entry before or after it on this screen.
+    if (selected.current >= 0 && links[selected.current].page == page
+        && (selected.next < 0 || links[selected.next].page != page)) {
         const auto *index = chapterIndexFor(links);
-        if (index && firstChapterScreen(*index, selected.current) > page)
-            selected = chapterSelectionAt(links, qstring(engine_->getPageBookmark(page).toString()),
-                                          page, true);
+        if (index && firstChapterScreen(*index, selected.current) > page) {
+            const auto owner = chapterSelectionAt(
+                    links, qstring(engine_->getPageBookmark(page).toString()), page, true);
+            if (owner.next == selected.current
+                && (owner.current < 0 || links[owner.current].page != page))
+                selected = owner;
+        }
     }
     if (selected.current >= 0) {
         auto title = links[selected.current].title.trimmed();

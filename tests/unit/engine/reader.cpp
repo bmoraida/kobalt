@@ -3016,6 +3016,8 @@ int main(int argc, char **argv)
                 qPrintable(error));
         require(native.chapterSelection(native.chapterGraph()).current == 3,
                 "Exact chapter boundary selected the previous chapter");
+        require(native.chapterProgress().title == "Second part",
+                "The header lost the last section on a shared page");
         const auto mappedAnchor = native.position();
         {
             // A copy with its own storage takes the full scan. The cached
