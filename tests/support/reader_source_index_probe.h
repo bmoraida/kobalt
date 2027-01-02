@@ -22,6 +22,11 @@ struct ReaderSourceIndexProbe
 
     static bool cached(const EngineDocument &model) { return bool(model.sourceIndex_); }
 
+    static void restoreFirstItemPages(EngineDocument &model, int pages)
+    {
+        model.pageMap().restore({ { 0, pages } });
+    }
+
     static const void *currentView(const EngineDocument &model) { return model.engine_.get(); }
 
     static const void *preparedView(const EngineDocument &model)

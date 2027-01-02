@@ -831,6 +831,9 @@ private:
         int item = 0, first = 0, last = 1, characters = 1, page = 0, pages = 1;
     };
 
+    mutable quint64 windowStartsLayout_ = 0;
+    mutable QVector<int> windowStarts_;
+    const QVector<int> &windowPageStarts() const;
     RoughPlace roughPlace() const;
     RoughPlace roughPlace(int page) const;
     // After another slice took over the page at `from`: that page is now
@@ -951,6 +954,10 @@ private:
         bool toc = false;
         QVector<ChapterLink> source, links;
         QVector<int> pendingImages;
+        // Local pages belong to this layout. Book pages also depend on the
+        // evolving estimate, even while the reader stays in the same window.
+        quint64 bookPageGeneration = 0;
+        QVector<int> bookPages;
         // Keep resolved DOM positions for this layout. Parsing indexed XPath
         // strings again walks sibling nodes in large single-file songbooks.
         std::shared_ptr<ChapterPositions> positions;

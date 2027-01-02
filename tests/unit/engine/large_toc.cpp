@@ -12,6 +12,7 @@
 #include <QCryptographicHash>
 #include <QGuiApplication>
 #include <QTemporaryDir>
+#include <algorithm>
 
 using namespace kobalt;
 
@@ -65,12 +66,34 @@ static void checkChapterPaths()
                     && frame.chapterGraph.last().words == 37
                     && frame.chapterGraph.last().title == "Graph end",
             "The graph lost its own metadata or a shared page");
+    QStringList positions;
+    for (const auto &link : links)
+        positions.append(link.position);
+    const auto pages = model.bookPages(positions);
+    require(pages.size() == positions.size(), "Missing chapter destinations");
+    require(model.bookPages(positions, [] { return false; }).isEmpty(),
+            "A cancelled lookup returned the previous chapter pages");
+    auto reversed = positions;
+    std::reverse(reversed.begin(), reversed.end());
+    const auto back = model.bookPages(reversed);
+    require(back.size() == pages.size() && std::equal(back.cbegin(), back.cend(), pages.crbegin()),
+            "A different destination order reused the chapter pages");
+    require(model.bookPages(positions) == pages,
+            "An unrelated lookup changed the chapter page numbers");
+
     graph.last().position = links.first().position;
     model.setChapters(links, graph);
     captureChapters(frame, model);
     require(frame.chapterGraph.last().page == frame.chapters.first().page
                     && frame.chapterGraph.last().page != frame.chapters.last().page,
             "The graph reused a page for a different destination");
+
+    // A revised book count can arrive without a new layout or new destinations.
+    ReaderSourceIndexProbe::restoreFirstItemPages(model, 1);
+    const auto revised = model.bookPages(positions);
+    require(revised.size() == pages.size() && revised != pages
+                    && revised.last() == model.bookPages({ positions.last() }).value(0, -1),
+            "The contents retained pages from the previous estimate");
 
     require(model.prepareFullDocument({}) == Engine::FullDocument::Ready
                     && model.setChapterMode(false, {}, {}),

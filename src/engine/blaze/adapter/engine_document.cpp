@@ -1408,6 +1408,8 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     epubCfi_.reset();
     contentsIndex_ = {};
     graphIndex_ = {};
+    windowStarts_ = {};
+    windowStartsLayout_ = 0;
     engine_.reset();
     alternateViewport_ = {};
     layoutPpi_ = readingPpi.load();

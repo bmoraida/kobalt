@@ -759,6 +759,22 @@ EngineDocument::RoughPlace EngineDocument::roughPlace() const
     return roughPlace(page());
 }
 
+// Progress and chapter labels use the same local bounds. Resolve each
+// spine start once per layout, even when the book estimate changes.
+const QVector<int> &EngineDocument::windowPageStarts() const
+{
+    const auto layout = layoutSignature();
+    if (windowStartsLayout_ != layout) {
+        QStringList starts;
+        for (int item = windowFirst_; item <= windowLast_; ++item)
+            starts.append(positionOf(spineStart(item)));
+        auto bounds = pagesOf(starts);
+        windowStarts_ = std::move(bounds);
+        windowStartsLayout_ = windowStarts_.size() == starts.size() ? layout : 0;
+    }
+    return windowStarts_;
+}
+
 EngineDocument::RoughPlace EngineDocument::roughPlace(int page) const
 {
     RoughPlace place;
@@ -790,13 +806,11 @@ EngineDocument::RoughPlace EngineDocument::roughPlace(int page) const
     }
     if (windowFirst_ != windowLast_)
         place.item = qBound(windowFirst_, spineItemOf(chapterAnchor()), windowLast_);
-    QStringList starts;
-    for (const int index : { place.item, place.item + 1 }) {
-        starts.append(index <= windowLast_ ? positionOf(spineStart(index)) : QString());
-    }
-    const auto bounds = pagesOf(starts);
-    const int start = qMax(0, bounds.value(0, 0));
-    const int end = bounds.value(1, -1) > start ? bounds[1] : pages();
+    const auto &bounds = windowPageStarts();
+    const int offset = place.item - windowFirst_;
+    const int start = qMax(0, bounds.value(offset, 0));
+    const int next = bounds.value(offset + 1, -1);
+    const int end = next > start ? next : pages();
     place.page -= start;
     place.pages = end - start;
     return place;
@@ -2081,18 +2095,15 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
                                               const std::function<bool()> &current,
                                               bool rangeEndpoints, QVector<int> result) const
 {
-    if (result.isEmpty())
-        result.fill(-1, positions.size());
     if (spineItemCount_ <= 0 || !source_ || pages() <= 0)
-        return result;
+        return result.isEmpty() ? QVector<int>(positions.size(), -1) : result;
     auto &map = pageMap();
     const bool known = map.complete() && map.total() > 0;
     // Contents and the Stats graph already have pages and DOM positions for this
     // layout. Resolving their paths again can evict the entire bookmark index.
-    // Only the local pages are reusable. The book estimate can change between turns.
-    const ChapterIndex *chapters = nullptr;
+    ChapterIndex *chapters = nullptr;
     if (known && !rangeEndpoints) {
-        for (const auto *index : { &contentsIndex_, &graphIndex_ }) {
+        for (auto *index : { &contentsIndex_, &graphIndex_ }) {
             if (index->positions && index->links.size() == positions.size()
                 && index->layout == layoutSignature()
                 && std::equal(positions.cbegin(), positions.cend(), index->links.cbegin(),
@@ -2104,18 +2115,16 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
             }
         }
     }
+    // Never mix the whole document's partial answers into a chapter projection.
+    bool reusable = chapters && result.isEmpty();
+    if (reusable && chapters->bookPageGeneration == map.generation()
+        && chapters->bookPages.size() == positions.size())
+        return current && !current() ? QVector<int>{} : chapters->bookPages;
+    if (result.isEmpty())
+        result.fill(-1, positions.size());
     const int last = qMax(1, qRound(map.total()));
     // The pages of the spine items of the window, for a unit of several.
-    QVector<int> itemStarts;
-    if (!slices()) {
-        QStringList starts;
-        for (int item = windowFirst_; item <= windowLast_ + 1; ++item) {
-            starts.append(item <= windowLast_ ? positionOf(spineStart(item)) : QString());
-        }
-        itemStarts = pagesOf(starts);
-        if (itemStarts.size() == starts.size())
-            itemStarts.last() = pages();
-    }
+    const auto itemStarts = slices() ? QVector<int>{} : windowPageStarts();
     int prefetchedEnd = 0;
     for (int i = 0; i < positions.size(); ++i) {
         if (current && !current())
@@ -2162,7 +2171,7 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
                     // of the XHTML, in the unit of the page map.
                     pages = std::floor(map.pagesBefore(item)
                                        + map.pagesBefore(item, before, characters));
-            } else if (page >= 0 && itemStarts.size() > item - windowFirst_ + 1) {
+            } else if (page >= 0 && itemStarts.size() > item - windowFirst_) {
                 const int start = qMax(0, itemStarts[item - windowFirst_]);
                 pages = qRound(map.pagesBefore(item)) + qMax(0, page - start);
             }
@@ -2177,7 +2186,13 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
                 if (prefetchedEnd == i)
                     return {};
             }
-            double fraction = qMax(0.0, textFraction(item, position, false, current));
+            const double value = textFraction(item, position, false, current);
+            // Textless items also return a negative fraction, but only a
+            // failed read leaves the place unresolved for a later retry.
+            if (value < 0 && reusable
+                && !source_->book->places.contains(source_->bookPosition(position)))
+                reusable = false;
+            double fraction = qMax(0.0, value);
             if (exclusive && fraction == 0 && item > 0) {
                 // The first character of a chapter excludes that whole chapter.
                 pages = qRound(map.pagesBefore(item)) - 1;
@@ -2200,6 +2215,10 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
                     double(qMax(first, qRound(map.pagesBefore(item) + map.itemPages(item)) - 1)));
         }
         result[i] = qBound(1, int(pages) + 1, last);
+    }
+    if (reusable && (!current || current())) {
+        chapters->bookPages = result;
+        chapters->bookPageGeneration = map.generation();
     }
     return result;
 }
