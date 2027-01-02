@@ -295,8 +295,14 @@ void ReaderLifecycleTests::verifyKosyncWakeRecovery()
     QTcpServer relay;
     QVector<QPointer<QTcpSocket>> connections;
     int accepted = 0;
+    bool offline = false;
     connect(&relay, &QTcpServer::newConnection, &relay, [&] {
         while (auto *incoming = relay.nextPendingConnection()) {
+            if (offline) {
+                incoming->abort();
+                incoming->deleteLater();
+                continue;
+            }
             ++accepted;
             connections.append(incoming);
             auto *upstream = new QTcpSocket(incoming);
@@ -354,13 +360,13 @@ void ReaderLifecycleTests::verifyKosyncWakeRecovery()
     host.window()->sleepReader();
     QTRY_VERIFY_WITH_TIMEOUT(!host.window()->pendingNetworkSync(), 3500);
     const auto position = host.session()->state().value("position").toString();
-    relay.close();
+    offline = true;
     for (const auto &incoming : connections)
         if (incoming)
             incoming->abort();
     QCoreApplication::processEvents();
     const int before = accepted;
-    QTimer::singleShot(1000, &relay, [&] { QVERIFY(relay.listen(QHostAddress::LocalHost, port)); });
+    QTimer::singleShot(1000, &relay, [&] { offline = false; });
     host.window()->wakeReader();
     QTRY_COMPARE_WITH_TIMEOUT(status->text(), strings::get("kosync.up_to_date"), 8000);
     QVERIFY(accepted > before);

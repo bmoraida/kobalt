@@ -67,7 +67,10 @@ protected:
         operation = op;
         payload = data ? data->readAll() : QByteArray();
         const auto error = failures > 0 ? (--failures, transportError) : QNetworkReply::NoError;
-        auto *reply = new Reply(request, response, status, error, this, held);
+        const int code = pages.contains(request.url().path())
+                ? pages.value(request.url().path()).first
+                : status;
+        auto *reply = new Reply(request, response, code, error, this, held);
         if (hostile)
             reply->hostileMetadata();
         lastReply = reply;
@@ -1316,6 +1319,22 @@ int main(int argc, char **argv)
                         && http.last.url() == QUrl("http://127.0.0.1:8080/prefix/syncs/progress")
                         && http.operation == QNetworkAccessManager::PutOperation,
                 "HTTP progress upload uses the same server");
+        require(restored.setServerType(kosync::ServerType::CrossPoint), "Select CrossPoint");
+        require(restored.setSyncAnnotations(true), "Enable annotations");
+        const kosync::Progress remote{ "other", {}, {}, .8, 0, true };
+        for (int code : { 500, 404 }) {
+            http.pages.insert("/prefix/api/v1/progress", qMakePair(code, QByteArray()));
+            const int before = http.calls;
+            restored.push(
+                    document, { "local", {}, {}, .5 }, {}, [&](QString error) { failure = error; },
+                    remote);
+            wait(restored);
+            const bool fallback = code == 404;
+            require(http.calls == before + (fallback ? 2 : 1) && failure.isEmpty() == fallback
+                            && restored.syncAnnotations() && !restored.fallbackPending()
+                            && (!fallback || http.last.url().path() == "/prefix/syncs/progress"),
+                    "Retry only unsupported replacements and keep failures visible");
+        }
     }
     {
         QTcpServer server;

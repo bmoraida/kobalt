@@ -778,9 +778,9 @@ void KosyncPage::setLastSync(const QDateTime &time)
         stateChanged();
 }
 
-bool KosyncPage::syncEnabled() const
+bool KosyncPage::syncEnabled(bool preparingWake) const
 {
-    return bookAvailable_ && syncReady() && !busy_;
+    return bookAvailable_ && syncReady() && (!busy_ || preparingWake);
 }
 
 QString KosyncPage::lastSyncText() const

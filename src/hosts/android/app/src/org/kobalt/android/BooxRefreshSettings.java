@@ -122,17 +122,26 @@ final class BooxRefreshSettings {
                 + " turbo=" + refresh.optInt("turbo", -1);
     }
 
+    interface ProfileSource {
+        JSONObject load() throws ReflectiveOperationException, JSONException;
+    }
+
+    static boolean shouldClearOnFocus(boolean fast, boolean system, ProfileSource source)
+            throws ReflectiveOperationException, JSONException {
+        if (!fast || system) return false;
+        JSONObject app = source.load();
+        JSONObject entry = override(app);
+        return app.getBoolean("enable") && preferredGlobal(app)
+                && (entry == null || preferredRefresh(entry));
+    }
+
     static void onFocus(KobaltActivity owner) {
         try {
             Class<?> helper = Class.forName("android.onyx.ViewUpdateHelper");
             boolean fast = (boolean)helper.getMethod("isInFastMode").invoke(null);
             boolean system = (boolean)helper.getMethod("isInSystemFastMode").invoke(null);
             Log.i(TAG, "BOOX fast=" + fast + ", system fast=" + system);
-            if (!fast || system) return;
-            JSONObject app = liveProfile(owner.getPackageName());
-            JSONObject entry = override(app);
-            if (!app.getBoolean("enable") || !preferredGlobal(app)
-                    || (entry != null && !preferredRefresh(entry))) return;
+            if (!shouldClearOnFocus(fast, system, () -> liveProfile(owner.getPackageName()))) return;
             Method clear = helper.getMethod("clearAppScopeUpdate", boolean.class);
             Method appFast = helper.getMethod("isInAppFastMode");
             owner.runOnUiThread(() -> {
@@ -145,7 +154,7 @@ final class BooxRefreshSettings {
                 }
             });
         } catch (ReflectiveOperationException | JSONException | RuntimeException | LinkageError error) {
-            Log.i(TAG, "BOOX fast mode unavailable");
+            Log.w(TAG, "Could not check BOOX refresh settings on focus", error);
         }
     }
 

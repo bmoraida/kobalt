@@ -347,6 +347,25 @@ int main(int argc, char **argv)
     sync->release();
     require(online && disconnects == 1, "Leave manually claimed Wi-Fi connected");
 
+    silentResult = -1;
+    for (bool userConnected : { false, true }) {
+        online = false;
+        sync->prepare(false, [&](bool ok) {
+            require(!ok, "Expected a failed silent connection");
+            wait.quit();
+        });
+        firmware.release();
+        watchdog.start(5000);
+        wait.exec();
+        if (userConnected) {
+            online = true;
+            sync->prepare(false, [](bool ok) { require(ok, "Reuse the user's connection"); });
+        }
+        sync->release();
+        require(disconnects == 1, "Failed silent call must not claim the radio");
+    }
+    silentResult = NET_OK;
+
     // The coordinator can time out while the firmware is still connecting.
     online = false;
     sync->prepare(false, [](bool) { qFatal("Late connection restarted a cancelled sync"); });
@@ -422,9 +441,15 @@ int main(int argc, char **argv)
         called = ok;
         wait.quit();
     });
+    bool transferred = false;
+    auto pendingTransfer = kobalt::pocketbook::requestWifi([&](bool ok) { transferred = ok; });
     require(prompts == priorPrompts, "Delay the picker during disconnect");
     online = false;
     disconnected(NET_OK);
+    app.processEvents();
+    bool refusedSync = false;
+    dictionary->prepare(false, [&](bool ok) { refusedSync = !ok; });
+    require(refusedSync && prompts == priorPrompts + 1, "Queued transfer precedes silent sync");
     QTimer::singleShot(250, &wait, [&] {
         require(prompts == priorPrompts + 1, "Start one picker after disconnect");
         online = true;
@@ -432,7 +457,7 @@ int main(int argc, char **argv)
     });
     watchdog.start(5000);
     wait.exec();
-    require(called, "Manual preparation resumes after disconnect");
+    require(called && transferred, "Manual and transfer requests share the delayed picker");
     sync->release();
     app.processEvents();
 }

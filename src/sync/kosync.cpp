@@ -983,7 +983,15 @@ void Client::push(const QByteArray &document, const Progress &progress, const Me
                    false);
     transport_.request(
             "PUT", replace ? "/api/v1/progress" : "/syncs/progress", server_, username_, key_,
-            object, [done, document](int status, QJsonObject response, QString error) {
+            object,
+            [this, done, document, progress, metadata, replace](int status, QJsonObject response,
+                                                                QString error) {
+                if (replace && (status == 404 || status == 405)) {
+                    // Retry once without replacement. The annotation request
+                    // still determines whether to switch the saved server type.
+                    push(document, progress, metadata, done);
+                    return;
+                }
                 const bool acknowledged = detail::acknowledgesProgress(response, document);
                 if (error.isEmpty() && (status != 200 || !acknowledged))
                     error = detail::failure("kosync.invalid_response", "upload-position",

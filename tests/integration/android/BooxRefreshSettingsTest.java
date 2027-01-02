@@ -38,6 +38,22 @@ public class BooxRefreshSettingsTest {
         return entry;
     }
 
+    @Test public void focusClearsOnlyAnInheritedSpeedOverride() throws Exception {
+        JSONObject live = profile(true);
+        BooxRefreshSettings.ProfileSource unexpected = () -> {
+            throw new AssertionError("Should not inspect the live profile");
+        };
+        assertFalse(BooxRefreshSettings.shouldClearOnFocus(false, false, unexpected));
+        assertFalse(BooxRefreshSettings.shouldClearOnFocus(true, true, unexpected));
+        assertTrue(BooxRefreshSettings.shouldClearOnFocus(true, false, () -> live));
+        JSONObject speed = profile(false);
+        JSONObject disabled = profile(true).put("enable", false);
+        assertFalse(BooxRefreshSettings.shouldClearOnFocus(true, false, () -> speed));
+        assertFalse(BooxRefreshSettings.shouldClearOnFocus(true, false, () -> disabled));
+        speedOverride(live);
+        assertFalse(BooxRefreshSettings.shouldClearOnFocus(true, false, () -> live));
+    }
+
     @Test public void detectsAndRepairsSavedAndLiveSpeedDespiteDisabledEac() throws Exception {
         JSONObject theme = theme(true);
         JSONObject app = theme.getJSONObject("appConfig");

@@ -975,13 +975,14 @@ void KosyncController::updateFeatures()
 void KosyncController::showZenSync(SettingsPanel &settings)
 {
     if (settingsPage) {
-        settings.setZenSync(settingsPage->syncReady(), settingsPage->syncEnabled(),
+        settings.setZenSync(settingsPage->syncReady(),
+                            settingsPage->syncEnabled(coordinator->preparingWake()),
                             settingsPage->lastSyncText(), settingsPage->modeCaption());
     } else {
         const bool ready =
                 client->signedIn() && !client->setupPending() && !book.nativeSyncPolicy().enabled;
         settings.setZenSync(
-                ready, ready && !coordinator->busy(), KosyncPage::lastSyncText(client->lastSync()),
+                ready, ready && manualSyncEnabled(), KosyncPage::lastSyncText(client->lastSync()),
                 KosyncPage::modeCaption(client->mode(), client->schedule(),
                                         wifiControlSupported || callbacks.ereaderPreview()));
     }

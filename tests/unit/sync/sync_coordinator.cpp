@@ -368,7 +368,9 @@ void finalConnection(const QString &path)
     require(owner.finalPending() && deadline->interval() == 10000 && radio->prepared == 1,
             "Offline final sync must include connection time in its deadline");
     auto late = std::exchange(radio->answer, {});
+    require(deadline->timerType() == Qt::PreciseTimer, "Use a precise final deadline");
     deadline->stop();
+    require(owner.finalPending(), "Keep the CPU until timeout cleanup runs");
     QMetaObject::invokeMethod(deadline, "timeout", Qt::DirectConnection);
     late(true);
     require(done == 3 && !owner.finalPending() && radio->released == 1 && http.replies.isEmpty(),

@@ -137,6 +137,7 @@ bool hasSyncAddress()
     for (const auto &iface : QNetworkInterface::allInterfaces()) {
         const auto name = iface.name();
         if (!iface.flags().testFlag(QNetworkInterface::IsUp)
+            || !iface.flags().testFlag(QNetworkInterface::IsRunning)
             || (iface.type() != QNetworkInterface::Wifi && !name.startsWith("wlan")
                 && name != "mlan0" && name != "eth0"))
             continue;

@@ -1170,7 +1170,7 @@ private:
             return false;
         const auto *reader = controller.window();
         // Back must reach its callback even if Qt delivers the timeout late.
-        // Hidden readers release the CPU at the elapsed deadline instead.
+        // Hidden readers allow a bounded grace period for timeout cleanup.
         return kobalt::pocketbook::syncNeedsCpu(reader->pendingNetworkSync(), reader->asleep(),
                                                 qApp->applicationState() == Qt::ApplicationActive,
                                                 backPending || reader->pendingOpeningSync());

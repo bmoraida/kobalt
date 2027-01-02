@@ -105,7 +105,7 @@ public:
 
     bool editing() const { return editorDialog || choicesDialog_ || logoutDialog_; }
 
-    bool syncEnabled() const;
+    bool syncEnabled(bool preparingWake) const;
     static QString lastSyncText(const QDateTime &time);
     QString lastSyncText() const;
     static QString modeCaption(kosync::Mode mode, const kosync::Schedule &schedule, bool wifi);

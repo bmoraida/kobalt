@@ -140,6 +140,10 @@ void startPicker()
         return;
     if (auto state = activeSilent.lock(); state && state->running)
         return;
+    if (disconnectPending()) {
+        QTimer::singleShot(100, QCoreApplication::instance(), startPicker);
+        return;
+    }
     ++manualRequests;
     promptOpen = true;
     NetConnectAsync(promptFinished);
@@ -210,6 +214,9 @@ public:
             });
             return;
         }
+        // A transfer queued during disconnect has priority over a new
+        // silent call, even before the picker's next poll.
+        startPicker();
         const int manager = NetMgrStatus();
         const bool flight = IsFlightModeEnabled();
         if (flight || manager <= 0 || promptOpen) {
@@ -231,10 +238,10 @@ public:
             attempt->running = true;
         } else {
             attempt = std::make_shared<SilentAttempt>();
-            attempt->ownsRadio = radioWasOff();
             attempt->users = 1;
             activeSilent = attempt;
         }
+        const bool startedOff = radioWasOff();
         attempt->waiters.append(pending);
         // InkView needs the running application's network context. Only the
         // blocking call leaves the UI thread. The sync deadline drops waiters
@@ -245,11 +252,15 @@ public:
         diagnostic("pocketbook-silent-start",
                    { { "manager", manager },
                      { "flight_mode", flight },
-                     { "owned", attempt->ownsRadio } },
+                     { "started_off", startedOff } },
                    false);
-        auto finish = [worker, state = attempt, elapsed](bool online) {
+        auto finish = [worker, state = attempt, elapsed, startedOff](bool online) {
             worker->deleteLater();
             state->running = false;
+            // A failed attempt can leave the radio off. Never claim a link
+            // that appeared between retries without our intervention.
+            if (startedOff)
+                state->ownsRadio = worker->result == NET_OK;
             const bool ok = worker->result == NET_OK && online;
             diagnostic("pocketbook-silent-connect",
                        { { "success", ok },
@@ -326,7 +337,7 @@ WifiRequest requestWifi(std::function<void(bool)> finished)
     startPicker();
     // A silent call has no cancellation API. Bound only the wait behind
     // that call, never the time the user spends in the firmware picker.
-    if (!promptOpen) {
+    if (auto state = activeSilent.lock(); !promptOpen && state && state->running) {
         QTimer::singleShot(10000, QCoreApplication::instance(),
                            [waiting = std::weak_ptr<Completion>(request)] {
                                if (promptOpen)

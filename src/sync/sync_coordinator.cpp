@@ -41,6 +41,7 @@ SyncCoordinator::SyncCoordinator(Client &client, SyncNetworkFactory network, Con
     });
     deadline_.setObjectName("kosyncDeadline");
     deadline_.setSingleShot(true);
+    deadline_.setTimerType(Qt::PreciseTimer);
     readerRetry_.setSingleShot(true);
     readerRetry_.setInterval(1000);
     connect(&readerRetry_, &QTimer::timeout, this, &SyncCoordinator::resume);
@@ -110,7 +111,11 @@ bool SyncCoordinator::connected() const
 
 bool SyncCoordinator::finalPending() const
 {
-    return finalPhase_ != FinalPhase::Idle && finishingElapsed_.elapsed() < deadline_.interval();
+    // Allow five PocketBook firmware polls for timeout cleanup, but never
+    // depend on a blocked event loop to release the CPU.
+    constexpr int deliveryGraceMs = 50;
+    return finalPhase_ != FinalPhase::Idle
+            && finishingElapsed_.elapsed() < deadline_.interval() + deliveryGraceMs;
 }
 
 bool SyncCoordinator::start(Connection connection, bool retryRead)

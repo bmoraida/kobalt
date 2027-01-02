@@ -173,6 +173,10 @@ public class KosyncWorkTest {
 
     // A later pause may advance our acknowledged worker upload, but not a newer server position.
     @Test public void replacementPath() throws Exception {
+        assertTrue(KosyncWork.retryStandard("/api/v1/progress", 404));
+        assertTrue(KosyncWork.retryStandard("/api/v1/progress", 405));
+        assertFalse(KosyncWork.retryStandard("/api/v1/progress", 500));
+        assertFalse(KosyncWork.retryStandard("/syncs/progress", 404));
         JSONObject account = new JSONObject().put("server_system", "crosspoint");
         JSONObject remote = new JSONObject();
         assertEquals("/syncs/progress", KosyncWork.uploadPath(account, remote));

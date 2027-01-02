@@ -193,7 +193,14 @@ public final class KosyncWork extends Worker {
                     if (!saved.optString(field).isEmpty()) metadata.put(field, saved.getString(field));
                 if (metadata.length() != 0) upload.put("metadata", metadata);
             }
-            Reply pushed = request(account, "PUT", uploadPath(account, remote), upload.toString());
+            String path = uploadPath(account, remote);
+            Reply pushed = request(account, "PUT", path, upload.toString());
+            if (retryStandard(path, pushed.status)) {
+                if (!current() || !accountMatches(job, new JSONObject(new String(
+                        read(new FileInputStream(accountFile)), StandardCharsets.UTF_8))))
+                    return Result.success();
+                pushed = request(account, "PUT", "/syncs/progress", upload.toString());
+            }
             if (pushed.retry) return Result.retry();
             if (!acknowledged(pushed, document))
                 return Result.failure();
@@ -255,6 +262,10 @@ public final class KosyncWork extends Worker {
                 && expected.getBoolean("automatic") == account.getBoolean("automatic")
                 && expected.getString("match_method").equals(account.optString("match_method", "binary"))
                 && expected.getBoolean("send_metadata") == account.optBoolean("send_metadata", false);
+    }
+
+    static boolean retryStandard(String path, int status) {
+        return path.equals("/api/v1/progress") && (status == 404 || status == 405);
     }
 
     // Called after mayUpload and the equal-position check, just like foreground sync.

@@ -45,12 +45,13 @@ public:
         tls.setPrivateKey(QSslKey(&key, QSsl::Rsa));
         server.setSslConfiguration(tls);
         QObject::connect(&server, &QTcpServer::pendingConnectionAvailable, &server, [this] {
-            auto *socket = server.nextPendingConnection();
-            QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-            QObject::connect(socket, &QTcpSocket::readyRead, socket,
-                             [this, socket] { respond(socket); });
-            if (socket->bytesAvailable())
-                respond(socket);
+            while (auto *socket = server.nextPendingConnection()) {
+                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                                 [this, socket] { respond(socket); });
+                if (socket->bytesAvailable())
+                    respond(socket);
+            }
         });
         if (!server.listen(QHostAddress::LocalHost))
             qFatal("Cannot bind loopback KOSync server");
