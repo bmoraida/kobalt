@@ -151,10 +151,21 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
         return false;
     const bool registered = QFileInfo::exists(recordPath);
     auto original = QJsonDocument::fromJson(readFile(recordPath)).object();
+    const bool installing = original.value("phase") == "installing";
     if (registered
-        && (original.value("schema").toInt() != 1 || original.value("phase") != "installed"
+        && (original.value("schema").toInt() != 1
+            || (!installing && original.value("phase") != "installed")
             || !original.value("previous").isObject()))
         return false;
+    // The website copies the book launcher late in the install. A manual copy
+    // can supply it without finishing the website's transaction. Keep its phase.
+    bool launcherAvailable = true;
+    if (installing) {
+        const QFileInfo launcher(QFileInfo(extensionsPath).dir(), "../bin/kobalt.app");
+        launcherAvailable = launcher.isFile() && launcher.size() > 0;
+        if (enabled && !launcherAvailable)
+            return false;
+    }
     if (!registered)
         original = { { "schema", 1 }, { "phase", "installed" } };
     auto previous = original.value("previous").toObject();
@@ -196,7 +207,8 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
                 readers.removeAll(saved);
                 readers.prepend(saved);
             }
-            readers.append("kobalt.app");
+            if (launcherAvailable)
+                readers.append("kobalt.app");
         }
         // Leave the entire icon suffix intact. Adding a newline here can
         // activate a previously ignored reader for a different file type.

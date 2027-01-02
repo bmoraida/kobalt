@@ -1,5 +1,8 @@
 #include "hosts/pocketbook/associations.h"
+#include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QVector>
 
@@ -173,12 +176,55 @@ static void firstLaunch()
         qFatal("Changing defaults later must not trigger setup");
 }
 
+static void interruptedInstallation(const QTemporaryDir &directory)
+{
+    const auto cfg = directory.filePath("system/config/extensions.cfg");
+    const auto launcher = directory.filePath("system/bin/kobalt.app");
+    const auto record = directory.filePath("associations.json");
+    if (!QDir().mkpath(directory.filePath("system/config"))
+        || !QDir().mkpath(directory.filePath("system/bin")))
+        qFatal("Could not create PocketBook directories");
+    const QByteArray original = "#koreader\nepub:@EPUB:1:koreader.app,stock.app:ICON\n"
+                                "epub3:@EPUB:1:other.app,koreader.app:ICON\npdf:unchanged";
+    const QByteArray pending =
+            R"({"schema":1,"phase":"installing","previous":{},"files":["system/bin/kobalt.app"]})";
+    put(cfg, original);
+    put(record, pending);
+    if (setDefaultForEpub(cfg, record, true) || get(cfg) != original || get(record) != pending)
+        qFatal("Do not register an absent book launcher");
+
+    put(launcher, "#!/bin/sh\n");
+    auto expected = QJsonDocument::fromJson(pending).object();
+    expected.insert("previous",
+                    QJsonObject{ { "epub", "koreader.app" }, { "epub3", "other.app" } });
+    if (selectIntegration(
+                { false, false }, { true, false }, [](bool) { return true; }, cfg, record)
+                != IntegrationResult::Saved
+        || get(cfg) != QByteArray(original).replace(":1:", ":1:kobalt.app,")
+        || QJsonDocument::fromJson(get(record)).object() != expected)
+        qFatal("Save only the previous readers in the unfinished installation record");
+    if (!setDefaultForEpub(cfg, record, false)
+        || get(cfg) != QByteArray(original).replace(":ICON", ",kobalt.app:ICON")
+        || QJsonDocument::fromJson(get(record)).object() != expected)
+        qFatal("Restore both readers while installation is pending");
+    if (!setDefaultForEpub(cfg, record, true) || !QFile::remove(launcher)
+        || !setDefaultForEpub(cfg, record, false) || get(cfg) != original)
+        qFatal("Restore readers without retaining a missing launcher");
+
+    put(launcher, "#!/bin/sh\n");
+    const auto removing = QByteArray(pending).replace("installing", "removing");
+    put(record, removing);
+    if (setDefaultForEpub(cfg, record, true) || get(cfg) != original || get(record) != removing)
+        qFatal("Never register Kobalt during removal");
+}
+
 int main()
 {
     QTemporaryDir directory;
     if (!directory.isValid())
         qFatal("Could not create fixture directory");
     firstLaunch();
+    interruptedInstallation(directory);
     joinedPdfRow(directory);
     inkViewEntries(directory);
     inkViewLimits(directory);
