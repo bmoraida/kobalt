@@ -34,6 +34,14 @@ inline int interfaceTextSize(const QJsonObject &preferences)
             : 0;
 }
 
+inline constexpr auto endOfBookKey = "end_of_book";
+
+inline const QStringList &endOfBookActions()
+{
+    static const QStringList actions{ "ask", "finish", "keep_reading" };
+    return actions;
+}
+
 inline constexpr auto menuReadingTimeKey = "menu_reading_time";
 
 inline const QStringList &menuReadingTimes()

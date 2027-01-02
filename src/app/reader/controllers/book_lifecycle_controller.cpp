@@ -3,7 +3,6 @@
 #include "app/reader/dictionaries/dictionary_word_controller.h"
 #include "kosync_controller.h"
 #include "app/reader/settings/preferences_store.h"
-#include "app/reader/settings/preference_checks.h"
 #include "platform/api/reader_host_services.h"
 #include "reading/bookmark_session.h"
 #include "reading/highlight_session.h"
@@ -691,8 +690,22 @@ static constexpr int closeTimeoutMs = 7000;
 
 bool BookLifecycleController::requestFinishChoice()
 {
-    if (preferenceCheckValue(preferences, PreferenceCheck::NeverAskToFinish)
-        || !book->offerFinish())
+    const auto action = preferences.value(appearance::endOfBookKey).toString();
+    if (action == "keep_reading")
+        return false;
+    if (action == "finish") {
+        const bool fromTurn = !exitPending();
+        if (!book->canAutoFinish() || !resolveFinishChoice(true, false))
+            return false;
+        // An exit is already saving after this check. A forward turn starts its own exit.
+        if (fromTurn) {
+            session->cancelPendingTurn();
+            queueCheckpoint();
+            finishExit();
+        }
+        return fromTurn;
+    }
+    if (!book->offerFinish())
         return false;
     session->cancelPendingTurn();
     // The question may stay open indefinitely. Sync the passage first, but

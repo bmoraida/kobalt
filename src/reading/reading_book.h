@@ -141,6 +141,7 @@ public:
     ReadingPace &pace() { return pace_; }
 
     bool offerFinish() const;
+    bool canAutoFinish() const;
     void markFinished();
     // True while the reader stays on the position the user marked as finished.
     bool finishedHere() const;

@@ -193,6 +193,11 @@ QJsonObject cleanPreferences(QJsonObject preferences)
             || preferences.value(sleep::greetingKey).toString().size() > sleep::greetingLength))
         preferences.remove(sleep::greetingKey);
     textpresets::clean(preferences);
+    const auto neverAsk = preferences.take("never_ask_to_finish");
+    if (neverAsk.isBool() && !preferences.contains(endOfBookKey))
+        preferences[endOfBookKey] =
+                neverAsk.toBool() ? QStringLiteral("keep_reading") : QStringLiteral("ask");
+    choice(endOfBookKey, endOfBookActions());
     choice(menuReadingTimeKey, menuReadingTimes());
     choice("time_remaining_format", { "detailed", "approximate" });
     choice("stats_word_scope", { "main", "volume" });

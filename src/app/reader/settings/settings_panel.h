@@ -189,6 +189,8 @@ public:
                                   std::function<void(const QString &)> chosen);
     void showWebSearchProviders(const QString &current,
                                 std::function<void(const QString &)> chosen);
+    static QString endOfBookLabel(const QString &action);
+    void showEndOfBook(const QString &current, std::function<void(const QString &)> chosen);
     void showMenuReadingTime(const QString &current, std::function<void(const QString &)> chosen);
     static QString menuReadingTimeLabel(const QString &mode);
     void showPagination(const QString &current, std::function<void(const QString &)> chosen);
@@ -223,6 +225,7 @@ public:
     {
         inputs.bindControls = {};
         controlsPage.requested = {};
+        controlsPage.chooseEndOfBook = {};
     }
 
     void showButtonControls(const pageButtons::Buttons &buttons, const QJsonObject &current,

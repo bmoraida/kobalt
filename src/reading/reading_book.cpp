@@ -449,6 +449,12 @@ bool ReadingBook::offerFinish() const
     return !finishPromptSuppressed && canFinish();
 }
 
+bool ReadingBook::canAutoFinish() const
+{
+    // A close near the end can prompt, but only the last page can finish silently.
+    return canFinish() && !session_->continuesAfter() && session_->nextPage() == session_->page();
+}
+
 bool ReadingBook::canFinish() const
 {
     if (released || (bridge && !bridge->writable()) || session_->busy() || session_->pages() <= 0

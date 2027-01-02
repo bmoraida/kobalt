@@ -643,6 +643,8 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader_data
     QTest::addColumn<bool>("suppress");
     QTest::addColumn<bool>("closeFirst");
     QTest::addColumn<bool>("neverAsk");
+    QTest::newRow("auto-finish-turn") << true << false << false << false << true;
+    QTest::newRow("auto-finish-exit") << true << true << false << false << true;
     QTest::newRow("never-ask") << false << true << false << false << true;
     QTest::newRow("suppress-still-reading") << false << false << true << false << false;
     QTest::newRow("suppress-mark-finished") << true << false << true << false << false;
@@ -668,8 +670,10 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     auto paths = testPaths();
     paths.directory = root.path();
     bool suspended = false;
-    if (neverAsk)
-        QVERIFY(storage::writeJson(paths.preferences(), { { "never_ask_to_finish", true } }));
+    if (neverAsk) {
+        const auto action = markFinished ? "finish" : "keep_reading";
+        QVERIFY(storage::writeJson(paths.preferences(), { { "end_of_book", action } }));
+    }
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
@@ -693,15 +697,19 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     QCOMPARE(host.session()->nextPage(), host.session()->page());
     if (neverAsk) {
         const auto position = host.session()->state().value("position");
-        host.window()->pageButton(1);
-        QVERIFY(!host.window()->findChild<QWidget *>("finishBook"));
-        QVERIFY(!host.window()->close());
+        if (!exitRequested || !markFinished) {
+            host.window()->pageButton(1);
+            QVERIFY(!host.window()->findChild<QWidget *>("finishBook"));
+        }
+        if (exitRequested)
+            QVERIFY(!host.window()->close());
         QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);
-        QCOMPARE(host.progress->current.status, 1);
+        QCOMPARE(host.progress->current.status, markFinished ? 2 : 1);
         const auto saved = storage::readBookState(paths, identity).object;
         QCOMPARE(saved.value("position"), position);
         QVERIFY(!saved.value("suppress_finish_prompt").toBool());
-        QVERIFY(saved.value("finished_position").toString().isEmpty());
+        QCOMPARE(saved.value("finished_position").toString(),
+                 markFinished ? position.toString() : QString());
         return;
     }
     if (closeFirst)

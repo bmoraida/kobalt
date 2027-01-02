@@ -13,7 +13,6 @@ enum class PreferenceCheck : std::size_t {
     DisableWarmthSwipes,
     ImmediatelySaveHighlight,
     IgnoreInactiveReadingTime,
-    NeverAskToFinish,
     FineTypography,
     KeepFootnotesTogether,
     Count
@@ -61,10 +60,6 @@ inline constexpr std::array<PreferenceCheckSpec, preferenceCheckCount> preferenc
           strings::key("settings.ignore_inactive_reading_time"),
           strings::key("settings.ignore_inactive_reading_time_description"),
           ui::ControlIcon::Clock },
-        { PreferenceCheck::NeverAskToFinish, "never_ask_to_finish", false,
-          PreferenceCheckRestore::ResetToDefault, "settingsNeverAskToFinish",
-          strings::key("settings.never_ask_to_finish"),
-          strings::key("settings.never_ask_to_finish_description"), ui::ControlIcon::Flag },
         { PreferenceCheck::FineTypography, appearance::fineTypographyKey, false,
           PreferenceCheckRestore::ResetToDefault, "settingsFineTypography",
           strings::key("settings.fine_typography"),

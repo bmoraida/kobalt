@@ -1,6 +1,7 @@
 #include "ui/controls/rows/list_header.h"
 #include "ui/controls/options/described_option.h"
 #include "controls_page.h"
+#include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/settings_rows.h"
 #include "settings/preferences.h"
 #include "support/strings.h"
@@ -16,11 +17,13 @@ ControlsPage::Draft ControlsPage::Draft::load(const QJsonObject &preferences)
 {
     return { preferences.value("edge_light_gestures").toBool(true),
              preferences.value("show_light_gesture_feedback").toBool(true),
-             preferences.value("minimal_annotation_mode").toBool(false) };
+             preferences.value("minimal_annotation_mode").toBool(false),
+             preferences.value(appearance::endOfBookKey).toString("ask") };
 }
 
 void ControlsPage::Draft::applyToPreferences(QJsonObject &next) const
 {
+    next[appearance::endOfBookKey] = endOfBook;
     next["edge_light_gestures"] = edgeLight;
     next["show_light_gesture_feedback"] = lightFeedback;
     next["minimal_annotation_mode"] = minimalAnnotation;
@@ -49,6 +52,13 @@ void ControlsPage::build(QWidget *controlsPage, bool lightSupported, bool screen
             strings::get("settings.section_navigation"));
     add(Row::PageNavigation, "settingsPageNavigation", strings::get("settings.page_navigation"),
         ui::ControlIcon::SpreadHorizontal);
+    endOfBookButton = ui::listAction(controlsPage, controlsRows, "settingsEndOfBook",
+                                     strings::get("settings.end_of_book"), [this] {
+                                         if (chooseEndOfBook)
+                                             chooseEndOfBook();
+                                     });
+    endOfBookButton->setIconVisible(true);
+    ui::buttonIcon(endOfBookButton, ui::ControlIcon::Flag);
     add(Row::HardwareButtons, "settingsButtonControls", strings::get("buttons.hardware_title"),
         ui::ControlIcon::HardwareButtons);
     add(Row::TapZones, "settingsTapZones", strings::get("settings.tap_zones"),
@@ -114,6 +124,7 @@ void ControlsPage::setDraft(Draft value)
     initial = value;
     if (!edgeLightOption)
         return;
+    setEndOfBook(value.endOfBook);
     edgeLightOption->setChecked(value.edgeLight);
     lightGestureFeedbackOption->setChecked(value.lightFeedback);
     minimalAnnotationOption->setChecked(value.minimalAnnotation);
@@ -124,7 +135,14 @@ ControlsPage::Draft ControlsPage::draft() const
     if (!edgeLightOption)
         return initial;
     return { edgeLightOption->isChecked(), lightGestureFeedbackOption->isChecked(),
-             minimalAnnotationOption->isChecked() };
+             minimalAnnotationOption->isChecked(), initial.endOfBook };
+}
+
+void ControlsPage::setEndOfBook(const QString &action)
+{
+    initial.endOfBook = action;
+    if (endOfBookButton)
+        endOfBookButton->setCaption(SettingsPanel::endOfBookLabel(action).toUpper());
 }
 
 void ControlsPage::showAnnotations(bool annotations)

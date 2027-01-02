@@ -146,7 +146,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `annotation_interaction` | `toggle`, `quick` | `toggle` | Toggle: holding text starts a highlight in Annotate mode and looks it up outside that mode. Quick: holding text starts a highlight, and the Annotate button is hidden. |
 | `menu_reading_time` | `session`, `today`, `off` | `session` | Selects the reading menu’s time counter. Off hides only the message. |
 | `ignore_inactive_reading_time` | Boolean | `true` | Pauses Kobalt reading time in the reading menu and Settings. |
-| `never_ask_to_finish` | Boolean | `false` | Skips the finish question for all books. Does not change the per-book `suppress_finish_prompt` choice. |
+| `end_of_book` | `ask`, `finish`, `keep_reading` | `ask` | Replaces `never_ask_to_finish` (true becomes `keep_reading`, false becomes `ask`). Only `ask` consults the per-book `suppress_finish_prompt` choice. |
 | `immediately_save_highlight` | Boolean | `false` | Saves a new highlight on release in Toggleable or Quick annotation mode. |
 | `more_footnotes` | Boolean | `false` | Footnote detection uses Standard when false. Include more links previews eligible inline links in either direction when true. |
 | `minimal_annotation_mode` | Boolean | `false` | Hides the annotation bar. |

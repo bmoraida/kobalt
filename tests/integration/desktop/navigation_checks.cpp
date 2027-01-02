@@ -17,6 +17,15 @@ void swipeChoices(Fixture &fixture, const QString &name)
     QVERIFY(fixture.press("settingsControls"));
     if (!name.isEmpty())
         capturePages(fixture, name + "-swipe-controls", "settingsOptions");
+    if (!name.isEmpty()) {
+        QVERIFY(revealSettingsOption(fixture, "settingsEndOfBook"));
+        QVERIFY(capture(fixture, name + "-settings-end-of-book"));
+        QVERIFY(fixture.press("settingsEndOfBook"));
+        QTRY_VERIFY(fixture.visible("settingsEndOfBookPopup"));
+        capturePages(fixture, name + "-settings-end-of-book-choices", "settingsEndOfBook");
+        QVERIFY(fixture.press("settingsEndOfBook_ask"));
+        QTRY_VERIFY(!fixture.visible("settingsEndOfBookPopup"));
+    }
     auto *hold = fixture.widget("readingPage")->findChild<QTimer *>("readingPageHoldTimer");
     QVERIFY(hold);
     QCOMPARE(hold->interval(), 500);

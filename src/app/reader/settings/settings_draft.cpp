@@ -111,6 +111,7 @@ void SettingsDraft::restoreDefaults(SettingsPanel &panel, bool canTurnOffWifi)
     theme = {};
     fonts = {};
     panel.selectTheme(QStringLiteral("classic"), theme);
+    panel.controlsPage.setEndOfBook("ask");
     panel.nitpicksPage.restoreDefaults();
     limits = {};
     hideTabLabelsOption.set(false);

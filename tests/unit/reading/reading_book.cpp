@@ -795,6 +795,7 @@ int main(int argc, char **argv)
                 require(reader->progressFraction() >= .9 && reader->continuesAfter(),
                         "The near-end fixture must still have a later slice");
                 require(book.offerFinish(), "Fast mode must offer to finish at 90% on exit");
+                require(!book.canAutoFinish(), "Closing before the last page must not auto-finish");
             }
             const QString identity = "page-estimate";
             const auto waitForMeasurement = [](ReaderSession &session) {

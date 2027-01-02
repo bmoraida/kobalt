@@ -1316,8 +1316,12 @@
 "swipe_limits.set" = "Set";
 "settings.ignore_inactive_reading_time" = "Ignore inactive reading time";
 "settings.ignore_inactive_reading_time_description" = "Pause Kobalt's reading timer while the reading menu or Settings is open.";
-"settings.never_ask_to_finish" = "Never ask whether the book is finished";
-"settings.never_ask_to_finish_description" = "Keep all books marked as reading when you reach the last page or close the book.";
+"settings.end_of_book" = "End of book";
+"settings.end_of_book_description" = "What happens when you reach the end of a book?";
+"settings.end_ask" = "Ask to mark as finished";
+"settings.end_ask_description" = "Ask whether you've finished the book.";
+"settings.end_finish_description" = "Mark the book as finished and close it without asking.";
+"settings.end_keep_reading_description" = "Keep the book marked as reading without asking.";
 "settings.immediately_save_highlight" = "Immediately save highlight";
 "settings.immediately_save_highlight_description" = "Lift your finger to save with the last saved color and style.";
 "settings.section_sleep" = "Sleep and Power";

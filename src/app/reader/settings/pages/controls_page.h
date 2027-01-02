@@ -46,6 +46,8 @@ public:
     {
         bool edgeLight = false, lightFeedback = false, minimalAnnotation = false;
 
+        QString endOfBook = "ask";
+
         static Draft load(const QJsonObject &preferences);
         void applyToPreferences(QJsonObject &next) const;
     };
@@ -63,6 +65,8 @@ public:
     void showChapterGroups(const QJsonObject &preferences);
     void showMenuView(const QJsonObject &preferences);
     std::function<void(Row)> requested;
+    std::function<void()> chooseEndOfBook;
+    void setEndOfBook(const QString &action);
 
     // A book can open and apply Settings without building Controls. Preserve
     // these values independently of the rows that open their own dialogs.
@@ -72,6 +76,7 @@ public:
 private:
     void setCaption(Row row, const QString &label);
     Draft initial;
+    ui::CaptionButton *endOfBookButton = nullptr;
     std::array<ui::CaptionButton *, int(Row::ChapterGroups) + 1> rowButtons{};
     QWidget *annotationHeading = nullptr;
     ui::DescribedOption *edgeLightOption = nullptr, *lightGestureFeedbackOption = nullptr,

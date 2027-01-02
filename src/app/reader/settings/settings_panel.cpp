@@ -646,8 +646,13 @@ void SettingsPanel::pageReady(SettingsPage page)
     }
     if (page == SettingsPage::Kosync && inputs.bindKosync)
         inputs.bindKosync(*kosync);
-    if (page == SettingsPage::Controls && inputs.bindControls)
+    if (page == SettingsPage::Controls && inputs.bindControls) {
         inputs.bindControls(controlsPage);
+        controlsPage.chooseEndOfBook = [this] {
+            showEndOfBook(controlsPage.draft().endOfBook,
+                          [this](const QString &action) { controlsPage.setEndOfBook(action); });
+        };
+    }
     if (page == SettingsPage::Display && inputs.bindDisplay)
         inputs.bindDisplay(displayPage);
     if (page == SettingsPage::Defaults)
@@ -1517,6 +1522,32 @@ void SettingsPanel::showPagination(const QString &current,
                                               .constData()));
     presentChoices(qMax(0, modes.indexOf(current)),
                    [chosen](int index) { chosen(renderingMode::paginationValues().at(index)); });
+}
+
+QString SettingsPanel::endOfBookLabel(const QString &action)
+{
+    if (action == "finish")
+        return strings::get("finish.mark_finished");
+    return strings::get(action == "keep_reading" ? "finish.still_reading" : "settings.end_ask");
+}
+
+void SettingsPanel::showEndOfBook(const QString &current,
+                                  std::function<void(const QString &)> chosen)
+{
+    if (sheet)
+        return;
+    auto *choices = openChoiceSheet("settingsEndOfBook", strings::get("settings.end_of_book"),
+                                    strings::get("settings.end_of_book_description"));
+    if (choices->options().isEmpty()) {
+        choices->add("settingsEndOfBook_ask", endOfBookLabel("ask"),
+                     strings::get("settings.end_ask_description"));
+        choices->add("settingsEndOfBook_finish", endOfBookLabel("finish"),
+                     strings::get("settings.end_finish_description"));
+        choices->add("settingsEndOfBook_keep_reading", endOfBookLabel("keep_reading"),
+                     strings::get("settings.end_keep_reading_description"));
+    }
+    presentChoices(qMax(0, appearance::endOfBookActions().indexOf(current)),
+                   [chosen](int index) { chosen(appearance::endOfBookActions()[index]); });
 }
 
 QString SettingsPanel::menuReadingTimeLabel(const QString &mode)

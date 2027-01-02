@@ -275,7 +275,7 @@ void DesktopTests::settingsPlainChecks()
         QVERIFY(!initial.contains(appearance::disableWarmthSwipesKey));
         QVERIFY(!initial.contains(appearance::immediatelySaveHighlightKey));
         QVERIFY(!initial.contains("ignore_inactive_reading_time"));
-        QVERIFY(!initial.contains("never_ask_to_finish"));
+        QVERIFY(!initial.contains("end_of_book"));
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
@@ -297,7 +297,7 @@ void DesktopTests::settingsPlainChecks()
         QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(false));
         QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(false));
         QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(true));
-        QCOMPARE(saved.value("never_ask_to_finish"), QJsonValue(false));
+        QCOMPARE(saved.value("end_of_book"), QJsonValue("ask"));
         QCOMPARE(saved.value("time_remaining_format"), QJsonValue("detailed"));
         QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
         QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("upper_roman"));
@@ -335,7 +335,8 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(true));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
-    QCOMPARE(saved.value("never_ask_to_finish"), QJsonValue(true));
+    QVERIFY(!saved.contains("never_ask_to_finish"));
+    QCOMPARE(saved.value("end_of_book"), QJsonValue("keep_reading"));
     QCOMPARE(saved.value("time_remaining_format"), QJsonValue("approximate"));
     QCOMPARE(saved.value("menu_reading_time"), QJsonValue("today"));
     QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("decimal"));
@@ -357,16 +358,35 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(true));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(true));
-    QCOMPARE(saved.value("never_ask_to_finish"), QJsonValue(false));
+    QCOMPARE(saved.value("end_of_book"), QJsonValue("ask"));
     QCOMPARE(saved.value("time_remaining_format"), QJsonValue("detailed"));
     QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
     QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
     QCOMPARE(saved.value("menu_reading_time"), QJsonValue("session"));
     QCOMPARE(saved.value("hybrid_pagination"), QJsonValue("default"));
 
-    // Visiting Nitpicks binds the widgets to those values and keeps capability checks.
+    // Visiting Controls and Nitpicks binds the widgets to those values and keeps capability checks.
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(revealSettingsOption(fixture, "settingsEndOfBook"));
+    auto *end = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsEndOfBook"));
+    QVERIFY(end);
+    auto *rows = end->parentWidget()->layout();
+    QCOMPARE(rows->indexOf(end), rows->indexOf(fixture.widget("settingsPageNavigation")) + 1);
+    QCOMPARE(end->caption(), strings::get("settings.end_ask").toUpper());
+    QVERIFY(fixture.press("settingsEndOfBook"));
+    QTRY_VERIFY(fixture.visible("settingsEndOfBookPopup"));
+    QVERIFY(fixture.widget("settingsEndOfBook_ask")->property("checked").toBool());
+    QVERIFY(fixture.press("settingsEndOfBook_keep_reading"));
+    QTRY_VERIFY(!fixture.visible("settingsEndOfBookPopup"));
+    QCOMPARE(end->caption(), strings::get("finish.still_reading").toUpper());
+    QVERIFY(fixture.press("settingsEndOfBook"));
+    QTRY_VERIFY(fixture.visible("settingsEndOfBookPopup"));
+    QVERIFY(fixture.widget("settingsEndOfBook_keep_reading")->property("checked").toBool());
+    QVERIFY(fixture.press("settingsEndOfBook_finish"));
+    QTRY_VERIFY(!fixture.visible("settingsEndOfBookPopup"));
+    QCOMPARE(end->caption(), strings::get("finish.mark_finished").toUpper());
     QVERIFY(fixture.press("settingsSystem"));
     QVERIFY(revealNitpick(fixture, "settingsDisableWarmthSwipes"));
     auto *warmth = qobject_cast<QCheckBox *>(fixture.widget("settingsDisableWarmthSwipes"));
@@ -381,11 +401,6 @@ void DesktopTests::settingsPlainChecks()
     QVERIFY(inactive && inactive->isChecked());
     QVERIFY(fixture.press("settingsIgnoreInactiveReadingTime"));
     QTRY_VERIFY(!inactive->isChecked());
-    QVERIFY(revealNitpick(fixture, "settingsNeverAskToFinish"));
-    auto *neverAsk = qobject_cast<QCheckBox *>(fixture.widget("settingsNeverAskToFinish"));
-    QVERIFY(neverAsk && !neverAsk->isChecked());
-    QVERIFY(fixture.press("settingsNeverAskToFinish"));
-    QTRY_VERIFY(neverAsk->isChecked());
     QVERIFY(revealNitpick(fixture, "settingsMenuReadingTime"));
     QVERIFY(fixture.press("settingsMenuReadingTime"));
     QTRY_VERIFY(fixture.visible("settingsMenuReadingTimePopup"));
@@ -423,7 +438,7 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(false));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
-    QCOMPARE(saved.value("never_ask_to_finish"), QJsonValue(true));
+    QCOMPARE(saved.value("end_of_book"), QJsonValue("finish"));
     QCOMPARE(saved.value("menu_reading_time"), QJsonValue("today"));
     QCOMPARE(saved.value("hybrid_pagination"), QJsonValue("battery_efficient"));
 }
