@@ -1575,7 +1575,28 @@ static void wholeBookBuild(const QByteArray &bytes, HybridSave save)
     }
     const auto files = cacheFiles();
     require(files.size() == 1 && dirty(files.first()) == 0, "No clean document cache was written");
-    // One: before the cache is loaded. The others: after it, at different stages of the layout.
+    // Let the reader use the chapter while a cached build is parked, then
+    // resume that same build. Its partial tables must stay private.
+    {
+        kobalt::EngineDocument chapter(kobalt::test::readerFonts());
+        chapter.setDocumentCache(cacheDirectory, fingerprint, policy, 1024 * 1024);
+        chapter.setChapterSlices(25);
+        require(chapter.open(bytes, size, { { "koblaze_first_spine_item", 1 } }, &error),
+                qPrintable(error));
+        const auto first = chapter.position();
+        const auto image = chapter.image(chapter.page());
+        int checks = 0;
+        const auto paused = chapter.prepareFullDocument([&] { return ++checks < 5; }, true);
+        require(paused == kobalt::Engine::FullDocument::Stopped && chapter.fullDocumentStarted(),
+                "The cached build did not park");
+        require(chapter.turnInWindow(1) && chapter.turnInWindow(-1) && chapter.position() == first
+                        && samePixels(chapter.image(chapter.page()), image),
+                "A turn while restoring the cache changed the passage");
+        require(chapter.prepareFullDocument({}, true) == kobalt::Engine::FullDocument::Ready
+                        && chapter.position() == first && dirty(files.first()) == 0,
+                "Resuming a parked cache restore lost the chapter or dirtied the cache");
+    }
+    // One: before the cache is loaded. The others: during restoration or layout.
     // Zero: a build that completes.
     for (const int stopAt : { 1, 2, 5, 20, 0 }) {
         build(stopAt);

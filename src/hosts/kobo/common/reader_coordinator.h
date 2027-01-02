@@ -4,6 +4,7 @@
 #include "home_navigation.h"
 #include "book_menu.h"
 #include "opening_screen.h"
+#include "google_analytics.h"
 #include "reading_cpus.h"
 #include "battery_tracker.h"
 #include "native_dialog_overlay.h"
@@ -196,6 +197,7 @@ private:
     {
         ReadingRun();
         ~ReadingRun();
+        GoogleAnalyticsPause googleAnalytics;
         ReadingCpus cpus;
         QPointer<kobalt::ReaderWindow> reader;
         QPointer<QDialog> fallbackAlert;

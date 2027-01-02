@@ -43,7 +43,8 @@ private:
 // the cache. `direction` is the turn that led here; the page further that way
 // is the likelier next one and goes first. Stops when `current` reports a newer
 // request, because that request's page matters more than a page nobody asked for.
-void prepareNeighbours(Engine &engine, int direction, const std::function<bool()> &current)
+void prepareNeighbours(Engine &engine, int direction, const std::function<bool()> &current,
+                       const std::function<bool(int)> &followingTurn = {})
 {
     BackgroundDiagnostic diagnostic("Neighbour pages and chapters", engine, current);
     EngineSlowdownScope slowdown(true, [&current] { return current && !current(); });
@@ -64,7 +65,7 @@ void prepareNeighbours(Engine &engine, int direction, const std::function<bool()
     pages();
     if ((current && !current()) || !engine.partOfBook())
         return;
-    engine.prepareAhead(current);
+    engine.prepareAhead(current, followingTurn);
     pages();
 }
 
@@ -510,13 +511,14 @@ void ReaderSession::BookOpeningPipeline::prepareFirstTurn()
         return;
     EngineScheduler::enqueue([engine = session.scheduler.engine(),
                               latest = session.scheduler.frames(), job, lease,
+                              followingTurn = session.scheduler.followingTurn(),
                               pending = std::make_shared<NeighbourJob>(neighbourJobs)] {
         EngineJob activity;
         const auto current = [latest, job, lease] {
             return latest->load() == job && !lease->revoked();
         };
         if (current())
-            engine->prepareAhead(current);
+            engine->prepareAhead(current, followingTurn);
     });
 }
 
@@ -549,6 +551,7 @@ void ReaderSession::BookOpeningPipeline::resumeIdleWork(int direction, quint64 j
     background_->wordsPending = session.frame.totalWords < 0;
     QPointer<ReaderSession> guard(&session);
     EngineScheduler::enqueue([engine, latest, direction, job, guard, lease, neighbours,
+                              followingTurn = session.scheduler.followingTurn(),
                               background = background_, generation] {
         EngineJob activity;
         const bool timing = diagnosticsActive();
@@ -558,7 +561,7 @@ void ReaderSession::BookOpeningPipeline::resumeIdleWork(int direction, quint64 j
         const std::function<bool()> current = [latest, job, lease] {
             return latest->load() == job && !lease->revoked();
         };
-        prepareNeighbours(*engine, direction, current);
+        prepareNeighbours(*engine, direction, current, followingTurn);
         if (timing)
             diagnostic("neighbours-end",
                        { { "elapsed_ms", double(timer.elapsed()) }, { "completed", current() } },

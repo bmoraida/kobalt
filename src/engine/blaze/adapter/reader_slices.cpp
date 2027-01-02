@@ -28,6 +28,8 @@
 // EngineDocument::setChapterSlices().
 namespace kobalt {
 namespace {
+constexpr int minimumUncutPages = 8;
+
 bool hasFloatFootprint(ldomNode *block)
 {
     RenderRectAccessor rect(block);
@@ -136,7 +138,7 @@ bool startsAtFirstShown(ldomNode *block, const ldomXPointer &pointer)
 
 } // namespace
 
-int EngineDocument::sliceSize() const
+int EngineDocument::sliceSize(int pages) const
 {
     const double font = qMax(8, pixels_);
     const double width = qMax(100, size_.width() - 2 * margin_);
@@ -144,7 +146,7 @@ int EngineDocument::sliceSize() const
     // Typical values: a character is half the font size wide, and a line is
     // a fifth higher than the line spacing says.
     const double page = (width / (font / 2)) * (height / (font * spacing_ / 100.0 * 1.2));
-    return qMax(2000, int(slicePages_ * page));
+    return qMax(2000, int(pages * page));
 }
 
 const QVector<qint64> &EngineDocument::spineBytes() const
@@ -1093,7 +1095,16 @@ int EngineDocument::sliceReach() const
 {
     // A third more than the slice, to find a page that starts a block, and
     // twice as much more for each search that found none.
-    const int size = sliceSize();
+    // If the opening has no safe break, give cutSlice enough text to try
+    // its paragraph fallback before growing to the normal slice budget.
+    int pages = slicePages_;
+    if (sliceFirst_ == 0 && sliceTarget_ <= 0 && openingPages_ > 0 && openingPages_ < pages) {
+        if (sliceExtra_ == 0)
+            pages = openingPages_;
+        else if (sliceExtra_ == 1)
+            pages = qMin(pages, qMax(openingPages_, minimumUncutPages));
+    }
+    const int size = sliceSize(pages);
     const qint64 wanted = qMax(size, sliceTarget_ - sliceFirst_);
     const int doubled = qMin(sliceExtra_, 12);
     qint64 ahead = qint64(size / 3) << doubled;
@@ -1324,7 +1335,7 @@ void EngineDocument::cutSlice(bool searched)
     // A regular rhythm of paragraphs can put every page break inside a
     // paragraph. Show the pages well before the short last page of the
     // layout. This is a limit on visible pages, never a new slice start.
-    if (columns_ == 1 && laidOut >= 8 && sliceExtra_ < 12
+    if (columns_ == 1 && laidOut >= minimumUncutPages && sliceExtra_ < 12
         && !engine_->getDocument()->koblazeSliceHasFloats()
         && !engine_->getPageList()->hasNonLinearFlows()) {
         // In vertical text the length of a box comes from everything in it.
@@ -1677,15 +1688,34 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
     return false;
 }
 
-void EngineDocument::prepareAhead(const std::function<bool()> &current)
+void EngineDocument::prepareAhead(const std::function<bool()> &current,
+                                  const std::function<bool(int)> &followingTurn)
 {
     if (!enterNextSlice(current) && (!current || current()))
         enterPreviousSlice(current);
     if (!current || current()) {
-        if (page() == 0 && windowFirst_ > 0 && (!slices() || sliceFirst_ == 0))
-            preparePreviousItem(current);
+        const bool previous = page() == 0 && windowFirst_ > 0 && (!slices() || sliceFirst_ == 0);
+        // Give the import two ordinary turns of headroom. Count readable
+        // turns, since hidden flows can separate consecutive visible pages.
+        const int shown = page();
+        const int next = turnTarget(shown, 1);
+        const int second = turnTarget(next, 1);
+        const bool distant = next != shown && second != next && turnTarget(second, 1) != second;
+        if (previous || distant)
+            importing_.reset();
+        if (!previous && distant)
+            return;
+        const bool crossing = previous || next == shown;
+        const auto needed = [&] {
+            return !current || current()
+                    || (crossing && followingTurn && followingTurn(previous ? -1 : 1));
+        };
+        if (previous)
+            preparePreviousItem(needed);
         else
-            prepareNextItem(current);
+            prepareNextItem(needed, !crossing && bool(followingTurn));
+        if (importing_ && (!followingTurn || !followingTurn(1)))
+            importing_.reset();
     }
 }
 

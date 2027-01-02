@@ -107,6 +107,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
             reader->finishStorageSave(released, nativeAllowed);
         return;
     }
+    run.googleAnalytics.release();
     run.cpus.release();
     homeSleep->setOpeningBook({}, {});
     run.session.reset();
@@ -145,6 +146,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
 
 void ReaderCoordinator::release(bool endAuthorization)
 {
+    run.googleAnalytics.release();
     run.cpus.release();
     recentTarget.clear();
     environment_.cancelOpeningFontWait();

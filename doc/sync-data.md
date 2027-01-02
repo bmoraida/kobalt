@@ -114,6 +114,25 @@ During a sync, or after `sendBookmark`, Nickel sends `PUT {api_endpoint}/v1/libr
 
 `ReadStateSynced` goes back to true once Nickel has uploaded. Sideloaded books (`file:///` content IDs) have no reading state on Kobo's cloud.
 
+### Google Analytics while reading
+
+The Kobo adapters pause Nickel's Google Analytics requester when Kobalt
+accepts a book, before showing the loader. Cancellation, fallback and
+closing release the pause. A background preload does not acquire it.
+While paused, the requester drops new events, leaves the existing queue
+alone and skips new sends. Both enqueueing and draining the queue can
+otherwise make synchronous Wi-Fi checks even when the device is offline.
+
+The pause is local to the Google requester. It does not cancel requests
+already in flight or change the device's privacy preferences. Nickel can
+process older queued events again after reading. If any of the four
+requester hooks is unavailable, the adapter passes through and detailed
+diagnostics report the missing capability. The close diagnostic records
+counts only. It never includes URLs or event contents.
+
+Kobo's own reading statistics, bookmarks and session analytics follow
+their normal paths, including during a Google Analytics pause.
+
 ### Session analytics
 
 Nickel uploads `AnalyticsEvents` rows only during a sync, as `POST {api_endpoint}/v1/analytics/event` (`SubmitAnalyticsEventsCommand`). `api_endpoint` is the Nickel setting written at sign-in, not a resource from the server's `/v1/initialization` answer.

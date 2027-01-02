@@ -1192,8 +1192,8 @@ void Reader::showEvent(QShowEvent *event)
         shownOnce = true;
         // Clear the loading screen with the first page flush.
         requestFlash("book-open");
-        if (services.hardware.brand == ReaderBrand::PocketBook)
-            session->prepareFirstTurn();
+        // Let a standalone cover refresh while the worker opens the next item.
+        session->prepareFirstTurn();
         if (!showing.isValid())
             showing.start();
     }
@@ -3120,7 +3120,8 @@ void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::Inp
         turnStarted.invalidate();
         return;
     }
-    if (session->turn(direction)) {
+    const bool tap = userInput && clock == ui::InputClock::Pointer;
+    if (tap ? session->turnFromTap(direction) : session->turn(direction)) {
         // An external turn supersedes both lookup holds and highlight drags.
         // Neither can use a word or edge from the new page.
         if (annotation->mode() && !annotation->dragging())

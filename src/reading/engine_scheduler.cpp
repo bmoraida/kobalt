@@ -83,9 +83,13 @@ void ReaderSession::EngineScheduler::endSource(SourceLease::End reason)
     session.clearRenderProgress();
 }
 
-quint64 ReaderSession::EngineScheduler::advance()
+quint64 ReaderSession::EngineScheduler::advance(int turn)
 {
     ++revision_;
+    // Publish the reason before invalidating the neighbour job. A later
+    // request, including another turn, cannot claim that job's chapter.
+    if (turn)
+        (turn > 0 ? forwardTurn_ : backwardTurn_)->store(revision_);
     frames_->store(revision_);
     return revision_;
 }

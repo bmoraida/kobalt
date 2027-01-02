@@ -8,7 +8,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # fallback, writing modes, SVG sizing, table selectors and geometry, and
 # language-specific hyphenation. Repaginate without discarding parsed books.
 # Reserve 100 for the final 1.0 release.
-set(rendering_version 90)
+# 91 keeps HarfBuzz kerning for runs outside the word cache.
+set(rendering_version 91)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

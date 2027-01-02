@@ -1,4 +1,5 @@
 #include "nickel.h"
+#include "hosts/kobo/common/google_analytics.h"
 #include "hosts/kobo/common/native_progress.h"
 #include "hosts/kobo/common/native_publication.h"
 #include "publication/book_provider.h"
@@ -679,6 +680,14 @@ int main(int argc, char **argv)
     QTemporaryDir directory;
     require(directory.isValid(), "a scratch directory for KoboReader.sqlite");
     pewter::start(directory.path());
+    // Exercise progress writes and upload requests under the same pause
+    // that covers a real book, including a sync already in progress.
+    kobalt::nickel::nativeGoogleAdd = [](void *, const QUrl &) { };
+    kobalt::nickel::nativeGooglePump = [](void *) { };
+    kobalt::nickel::nativeGoogleOnline = [](void *) { return true; };
+    kobalt::nickel::nativeGoogleSend = [](void *, const QUrl &) { };
+    kobalt::nickel::GoogleAnalyticsPause reading;
+    reading.acquire();
     addBook();
     requestStoreBookmark();
     require(NativeProgress::available(), "the adapter resolves every Nickel function it requires");

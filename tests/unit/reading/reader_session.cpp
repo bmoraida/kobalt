@@ -930,7 +930,7 @@ static void appearancePageEnds(const QString &path)
 
 // A cover-only chapter needs its neighbour before the first turn. Preparing
 // it must not change the displayed page or start whole-book pagination.
-static void prepareCoverTurn(bool separateCover)
+static void prepareCoverTurn(bool separateCover, bool duringLoad = false)
 {
     const auto path = QStringLiteral(KOBALT_TEST_FIXTURES) + "/trevelyans-type-tester.kepub.epub";
     renderingMode::setOverride(2);
@@ -955,22 +955,29 @@ static void prepareCoverTurn(bool separateCover)
             "Expected the cover alone or grouped with the title");
     const int expectedLoads = separateCover ? 1 : 0;
     std::atomic_int loads{ 0 };
+    const auto turn = [&] {
+        require(loads == expectedLoads && reader.image() == cover
+                        && reader.state().value("position") == position
+                        && !reader.state().contains("main_text_hints"),
+                "Keep the cover and prepare the next chapter only when it is outside the window");
+        require(reader.turn(1), "Cannot leave the prepared cover");
+    };
     setDiagnosticObserver([&](const QJsonObject &event) {
-        if (event.value("event") == "operation-start" && event.value("operation") == "chapter-load")
-            ++loads;
+        if (event.value("event") == "operation-start"
+            && event.value("operation") == "chapter-load") {
+            // Advance the frame while openSide still needs the chapter.
+            // A cancelled and restarted load would count twice.
+            if (++loads == 1 && duringLoad)
+                QMetaObject::invokeMethod(&reader, turn, Qt::BlockingQueuedConnection);
+        }
     });
-    reader.prepareFirstTurn();
-    ReaderSession::drain([&] { loop.quit(); });
-    loop.exec();
-    require(loads == expectedLoads && reader.image() == cover
-                    && reader.state().value("position") == position
-                    && !reader.state().contains("main_text_hints"),
-            "Keep the cover and prepare the next chapter only when it is outside the window");
     reader.updated = [&] {
         if (!reader.busy())
             loop.quit();
     };
-    require(reader.turn(1), "Cannot leave the prepared cover");
+    reader.prepareFirstTurn();
+    if (!duringLoad)
+        ReaderSession::drain(turn);
     loop.exec();
     reader.updated = {};
     setDiagnosticObserver({});
@@ -1916,6 +1923,7 @@ int run(int argc, char **argv)
             opened.exec();
             prepareCoverTurn(false);
             prepareCoverTurn(true);
+            prepareCoverTurn(true, true);
             servedPath = path;
         }
         mixedSpreadHandoff(QFileInfo(path).dir());
@@ -2736,6 +2744,12 @@ int run(int argc, char **argv)
         require(session->page() == 4 && turnFrames == QVector<int>({ 5, 4 }),
                 "The latest pending direction did not replace the earlier direction");
         turnFrames.clear();
+        for (const int step : { 1, 1, -1, 1, -1, -1 })
+            require(session->turnFromTap(step), "A distinct tap was refused");
+        finishBurst([&] { return turnFrames.size() >= 6; });
+        require(session->page() == 4 && turnFrames == QVector<int>({ 5, 6, 5, 6, 5, 4 }),
+                "Accepted taps were replaced or reordered");
+        turnFrames.clear();
         bool cancelledFromFrame = false;
         session->updated = [&] {
             if (!session->busy()) {
@@ -2769,6 +2783,12 @@ int run(int argc, char **argv)
         finishBurst([&] { return boundaryCalls > 0; });
         require(session->page() == 0 && boundary == -1 && boundaryCalls == 1 && !session->turn(-1),
                 "A buffered backward boundary moved past the first page or reported twice");
+        require(session->turnFromTap(1) && session->turnFromTap(-1) && session->turnFromTap(-1)
+                        && session->turnFromTap(1),
+                "Could not queue a reversal at the start");
+        finishBurst([&] { return boundaryCalls == 2 && session->page() == 1; });
+        require(session->turn(-1), "Could not return to the start after a reversal");
+        finishBurst([&] { return session->page() == 0; });
         session->updated = [&] {
             if (!session->busy())
                 rendered.quit();
@@ -2861,6 +2881,10 @@ int run(int argc, char **argv)
         finishBurst([&] { return boundaryCalls > 0; });
         require(session->nextPage() == session->page() && boundary == 1 && boundaryCalls == 1,
                 "A buffered forward boundary did not report the explicit finish request once");
+        require(session->turnFromTap(-1) && session->turnFromTap(1) && session->turnFromTap(1)
+                        && session->turnFromTap(-1),
+                "Could not queue a reversal at the end");
+        finishBurst([&] { return boundaryCalls == 2 && session->nextPage() != session->page(); });
         session->turnBoundary = {};
         session->updated = [&] {
             if (!session->busy())

@@ -1615,6 +1615,9 @@ bool LVRendPageList::deserialize( SerialBuf & buf )
     bool mixed = false;
     int first_wm = -1;
     for (lUInt32 i = 0; i < len; i++) {
+        // Blaze: let foreground turns run during a long cached page list.
+        if ( (i & 255) == 0 )
+            koblazePausePoint();
         LVRendPageInfo * item = new LVRendPageInfo();
         if ( !item->deserialize(buf) ) {
             delete item;

@@ -1,3 +1,4 @@
+#include "hosts/kobo/common/google_analytics.h"
 #include "hosts/kobo/common/native_event_history.h"
 #include <QCoreApplication>
 #include <QThread>
@@ -122,9 +123,74 @@ public:
     }
 };
 
+namespace {
+struct GoogleRequester
+{
+    int adds = 0, pumps = 0, sends = 0;
+    QUrl url;
+
+    void exercise()
+    {
+        kobalt_google_add(this, url);
+        kobalt_google_pump(this);
+        kobalt_google_send(this, url);
+    }
+
+    void expect(int calls) const
+    {
+        check(adds == calls && pumps == calls && sends == calls, "Google requester call count");
+    }
+};
+
+void checkGooglePause()
+{
+    using namespace kobalt::nickel;
+    GoogleRequester fake;
+    nativeGoogleAdd = [](void *self, const QUrl &url) {
+        auto &requester = *static_cast<GoogleRequester *>(self);
+        check(&url == &requester.url, "Google enqueue changed URL");
+        ++requester.adds;
+    };
+    nativeGooglePump = [](void *self) { ++static_cast<GoogleRequester *>(self)->pumps; };
+    nativeGoogleOnline = [](void *) { return true; };
+    GoogleAnalyticsPause reading;
+    reading.acquire();
+    kobalt_google_add(&fake, fake.url);
+    kobalt_google_pump(&fake);
+    check(fake.adds == 1 && fake.pumps == 1, "partial Google hooks must pass through");
+    nativeGoogleSend = [](void *self, const QUrl &url) {
+        auto &requester = *static_cast<GoogleRequester *>(self);
+        check(&url == &requester.url, "Google send changed URL");
+        ++requester.sends;
+    };
+    kobalt_google_send(&fake, fake.url);
+    fake.expect(1);
+    reading.acquire();
+    reading.acquire();
+    fake.exercise();
+    fake.expect(1);
+    check(!kobalt_google_online(&fake), "a direct queue callback still checked Wi-Fi");
+    {
+        GoogleAnalyticsPause next;
+        next.acquire();
+        reading.release();
+        reading.release();
+        fake.exercise();
+        fake.expect(1);
+    }
+    fake.exercise();
+    fake.expect(2);
+    check(kobalt_google_online(&fake), "Google connectivity did not resume");
+}
+} // namespace
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    checkGooglePause();
+    // Keep the pause active during the native page and session marker tests.
+    kobalt::nickel::GoogleAnalyticsPause reading;
+    reading.acquire();
     using kobalt::nickel::pageHistoryPrefix;
     auto full = history(250, 100);
     const auto markers = starts.map;

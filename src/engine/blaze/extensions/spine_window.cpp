@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "koblaze.h"
 
-static int koblaze_first_spine_item = -1;
-static int koblaze_last_spine_item = -1;
+// A paused chapter import must keep its own window across foreground turns.
+static thread_local int koblaze_first_spine_item = -1;
+static thread_local int koblaze_last_spine_item = -1;
 
-static KoblazeSpineTarget *spineTarget = nullptr;
+static thread_local KoblazeSpineTarget *spineTarget = nullptr;
 
 KoblazeSpineTarget *koblazeSpineTarget()
 {

@@ -14,6 +14,7 @@
 #include "crsetup.h"
 
 #include "../include/lvstring.h"
+#include "../include/koblaze.h"
 #include <assert.h>
 #include <errno.h>
 #include <limits.h>
@@ -1552,6 +1553,10 @@ bool lString32HashedCollection::deserialize( SerialBuf & buf )
     lInt32 count = 0;
     buf >> count;
     for ( int i=0; i<count; i++ ) {
+        // Blaze: a cached book can contain an attribute for every word.
+        // Yield between complete entries without discarding the table.
+        if ( (i & 255) == 0 )
+            koblazePausePoint();
         lString32 s;
         buf >> s;
         if ( buf.error() )

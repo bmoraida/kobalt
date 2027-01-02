@@ -243,8 +243,12 @@ public:
     bool setThickness(int steps);
     void setDarkMode(bool enabled);
     bool setHyphenation(const QString &mode);
-    // Keep at most one turn behind the current turn. The latest direction wins.
+    // Key repeats and scripted bursts keep the latest direction. Distinct
+    // taps have already passed the input filter and must retain their order.
     bool turn(int direction);
+
+    bool turnFromTap(int direction) { return navigator.turn(direction, true); }
+
     bool canTurn() const;
 
     // The current frame can be ready before the buffered turn starts.
@@ -702,7 +706,18 @@ private:
 
         quint64 revision() const { return revision_; }
 
-        quint64 advance();
+        quint64 advance(int turn = 0);
+
+        auto followingTurn() const
+        {
+            return [latest = frames_, forward = forwardTurn_, backward = backwardTurn_,
+                    next = revision_ + 1, lease = lease_](int direction) {
+                return latest->load() == next
+                        && (direction > 0 ? forward : backward)->load() == next && lease
+                        && !lease->revoked();
+            };
+        }
+
         void beginOpening(const std::shared_ptr<SourceLease> &source);
         void beginPreview();
 
@@ -762,6 +777,8 @@ private:
         bool ownsLease_ = false;
         quint64 revision_ = 0;
         const Generation frames_ = std::make_shared<std::atomic<quint64>>(0);
+        const Generation forwardTurn_ = std::make_shared<std::atomic<quint64>>(0);
+        const Generation backwardTurn_ = std::make_shared<std::atomic<quint64>>(0);
         const Generation layouts_ = std::make_shared<std::atomic<quint64>>(0);
         const Generation previews_ = std::make_shared<std::atomic<quint64>>(0);
     };
@@ -967,7 +984,8 @@ private:
 
         bool canTurn() const;
         void cancelPendingTurn();
-        bool turn(int direction);
+        bool turn(int direction, bool tap = false);
+        bool startTurn(int direction);
         bool go(int target);
         bool goToFraction(double fraction);
         bool goTo(const QString &anchor, bool keepLayout, const QString &noteReference);
@@ -1002,14 +1020,15 @@ private:
 
         void clearTarget() { target_ = {}; }
 
-        bool hasPendingTurn() const { return pendingTurn != 0; }
+        bool hasPendingTurn() const { return !pendingTurns.isEmpty(); }
 
         int takePendingTurn();
 
     private:
         ReaderSession &session;
         NavigationTarget target_;
-        int pendingTurn = 0;
+        QList<int> pendingTurns;
+        bool pendingKey = false;
         QHash<int, QString> printedScreenLabels_, printedChapterLabels_;
         quint64 printedLayout_ = 0;
         bool printedWindow_ = false;

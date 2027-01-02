@@ -236,7 +236,8 @@ public:
     // previous spine item with its neighbors and continues there. False at
     // either end of the book. Without a window this is a plain page turn.
     bool turnInWindow(int delta) override;
-    void prepareAhead(const std::function<bool()> &current = {}) override;
+    void prepareAhead(const std::function<bool()> &current = {},
+                      const std::function<bool(int)> &followingTurn = {}) override;
 
     bool continuesBefore() const override
     {
@@ -531,6 +532,7 @@ private:
     // The pages of text in one slice, and the characters of the spine item
     // before the slice that has a layout.
     int slicePages_ = 0, sliceFirst_ = 0;
+    int openingPages_ = 0;
     // The characters of the spine item before the end of the slice. A slice
     // ends where a page starts with a new block, so that the next slice
     // continues on a full page. Extra text is laid out to find that page;
@@ -647,7 +649,10 @@ private:
     }
 
     // The characters of text in one slice, for the current font and page.
-    int sliceSize() const;
+    int sliceSize(int pages) const;
+
+    int sliceSize() const { return sliceSize(slicePages_); }
+
     int textHeight() const;
     void resizePage();
     // Asks for a new layout of the document for another slice.
@@ -670,6 +675,11 @@ private:
     FullDocument finishFullBuild(const QString &key);
     struct FullBuild;
     std::shared_ptr<FullBuild> building_;
+    // A suspended forward import owns its own document until it finishes.
+    std::shared_ptr<FullBuild> importing_;
+    std::unique_ptr<EngineDocument> newSide() const;
+    std::unique_ptr<EngineDocument>
+    importAhead(const QJsonObject &settings, const std::function<bool()> &current, QString *error);
     // The document of the whole book that prepareFullDocument() built, with
     // the page it was built for. `fullFailed_` holds the page for which the
     // whole book did not open, so that it is not tried again.
@@ -747,7 +757,7 @@ private:
     QJsonObject windowSettings(int first, int last) const;
     // Opens the next spine item in `ahead_` when the reader is in the last
     // slice.
-    void prepareNextItem(const std::function<bool()> &current);
+    void prepareNextItem(const std::function<bool()> &current, bool canPark);
     void preparePreviousItem(const std::function<bool()> &current);
     bool matchesAhead(int first, int last) const;
     bool canPreviewAhead(int direction) const;
@@ -759,7 +769,7 @@ private:
     // load. Also used to read a spine item that is not shown, such as the
     // target of a link. Null when it cannot open or `current` stops it.
     EngineDocument *openAhead(int item, const std::function<bool()> &current = {}, int last = -1,
-                              QString *error = nullptr);
+                              QString *error = nullptr, bool canPark = false);
     // Set in a document that is opened ahead: true stops its layout.
     std::function<bool()> openInterrupt_;
     // Makes `ahead_` the document that is shown. False when it is not the

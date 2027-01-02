@@ -17,8 +17,8 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 - Remote page-turn key activity resets Nickel's Bluetooth inactivity timeout while Kobalt is active. Touch page turns do not keep Bluetooth on. Kobalt does not enable Bluetooth or send a periodic heartbeat just because a book is open. When remote activity stops, Nickel retains its normal inactivity shutdown policy.
 
-- While a page turn is running, Kobalt accepts one pending turn.
-  - Further turns replace its direction. The current page is painted before the pending turn starts. Opening menus, changing settings, sleeping or leaving the reader discards the pending turn. Opening a book and jumping to a passage do not accept pending turns.
+- While a page turn is running, Kobalt preserves accepted taps in order. Consecutive key repeats keep only the latest pending direction.
+  - The current page is painted before the next turn starts. Opening menus, changing settings, sleeping or leaving the reader discards pending turns. Opening a book and jumping to a passage do not accept pending turns.
   - Navigate can open as soon as a page turn completes.
 
 - By default, tap the left third of the page to go back, the right third to go forward and anywhere along the full-height middle strip or the title to open the menus. The Mac e-reader previews use the same tap zones.

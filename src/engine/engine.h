@@ -520,7 +520,10 @@ public:
     // stays the same page.
     // `current` is false once other work waits, such as a tap. Work that
     // the reader does not need yet then stops at once and is dropped.
-    virtual void prepareAhead(const std::function<bool()> &current = {}) = 0;
+    // Only the adjacent chapter needed by the immediately following turn
+    // may finish when the frame changes. This never renews the frame itself.
+    virtual void prepareAhead(const std::function<bool()> &current = {},
+                              const std::function<bool(int)> &followingTurn = {}) = 0;
     virtual int fontSize() const = 0;
     virtual int spacing() const = 0;
     virtual int margin() const = 0;

@@ -1929,14 +1929,20 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
                         if (guard && guard->navigator.hasPendingTurn()
                             && guard->scheduler.revision() == job) {
                             QTimer::singleShot(0, guard, [guard, job, lease] {
-                                if (!guard || guard->scheduler.lease() != lease
-                                    || guard->scheduler.revision() != job)
-                                    return;
-                                const int direction = guard->navigator.takePendingTurn();
-                                if (direction && guard->canTurn() && !guard->turn(direction)
-                                    && guard->turnBoundary)
-                                    guard->turnBoundary(direction);
-                                if (guard && guard->scheduler.revision() == job)
+                                // A blocked turn consumes only that tap. The next
+                                // one may reverse direction. A finish prompt
+                                // cancels the remaining taps when it opens.
+                                while (guard && guard->scheduler.lease() == lease
+                                       && guard->scheduler.revision() == job && guard->canTurn()
+                                       && guard->navigator.hasPendingTurn()) {
+                                    const int direction = guard->navigator.takePendingTurn();
+                                    if (guard->navigator.startTurn(direction))
+                                        return;
+                                    if (guard->turnBoundary)
+                                        guard->turnBoundary(direction);
+                                }
+                                if (guard && guard->scheduler.lease() == lease
+                                    && guard->scheduler.revision() == job)
                                     guard->openingPipeline.resumeIdleWork(0, job);
                             });
                         }

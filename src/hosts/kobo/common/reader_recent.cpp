@@ -10,6 +10,7 @@
 #include "reader_host_services.h"
 #include "app/reader_window.h"
 #include "library/book_metadata.h"
+#include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include <QApplication>
 #include <QElapsedTimer>
@@ -35,12 +36,35 @@ struct Drawer
 {
     quint64 request = 0;
     bool checking = false;
+    bool loading = false;
     ReaderWindow::RecentBooksReady waiting;
-    std::shared_ptr<const Result> cached;
+    std::shared_ptr<Result> cached;
     quint64 revision = 0;
     int capacity = 0;
     QElapsedTimer age;
     QHash<QString, Offer> offered;
+
+    void present(const std::shared_ptr<Result> &row, const ReaderWindow::RecentBooksReady &reply)
+    {
+        // A speculative read only fills the cache. First use of a native
+        // provider can initialize its firmware bindings on the GUI thread.
+        // Resolve routes once, when someone actually needs the choices.
+        if (!reply)
+            return;
+        if (!row->nativeRequests.isEmpty()) {
+            DiagnosticOperation matching("recent-provider-match");
+            for (auto &book : row->books) {
+                const auto it = row->nativeRequests.constFind(book.key);
+                if (it != row->nativeRequests.cend() && !bookProviders().resolve(it.value())) {
+                    book.opensInNickel = true;
+                    row->offered[book.key].reader = RecentReader::Nickel;
+                }
+            }
+            row->nativeRequests.clear();
+        }
+        offered = row->offered;
+        reply(row->books);
+    }
 };
 
 // Run only on the profile writer. Reads of Nickel's database use a separate
@@ -156,6 +180,7 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
     };
     reader->cancelRecentBooks = [drawer] {
         ++drawer->request;
+        drawer->loading = false;
         drawer->waiting = {};
         drawer->offered.clear();
         drawer->checking = false;
@@ -177,7 +202,7 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
                            ReaderWindow::RecentBooksReady ready) {
         const auto revision = progress->recentBooksRevision();
         if (target.isEmpty()) {
-            if (drawer->waiting && drawer->capacity == capacity && drawer->revision == revision) {
+            if (drawer->loading && drawer->capacity == capacity && drawer->revision == revision) {
                 drawer->waiting = std::move(ready);
                 return;
             }
@@ -185,11 +210,11 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
             if (drawer->cached && drawer->capacity == capacity && drawer->revision == revision
                 && (progress->signalsRecentBooks() || !drawer->age.hasExpired(60000))) {
                 const auto cached = drawer->cached;
-                drawer->offered = cached->offered;
-                ready(cached->books);
+                drawer->present(cached, ready);
                 return;
             }
             drawer->cached.reset();
+            drawer->loading = true;
             drawer->waiting = std::move(ready);
             drawer->revision = revision;
             drawer->capacity = capacity;
@@ -200,6 +225,7 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
         const auto remembered = rememberedBooks();
         guard->recentWriter.post(
                 [=] {
+                    DiagnosticOperation reading("recent-book-lookup");
                     return NativeLifecycle::stockStorageGeneration() == storage
                             && loadBooks(directory, current, target, {}, {}, capacity, *result,
                                          allowNative, remembered);
@@ -210,28 +236,18 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
                             [=] {
                                 if (request != drawer->request)
                                     return;
+                                drawer->loading = false;
                                 drawer->checking = false;
                                 auto reply = std::exchange(drawer->waiting, {});
                                 if (!active())
                                     return;
                                 if (target.isEmpty()) {
-                                    // Match providers on the GUI thread. Nickel alone authorizes
-                                    // a protected title when the reader actually opens it.
-                                    for (auto &book : result->books) {
-                                        const auto it = result->nativeRequests.constFind(book.key);
-                                        if (it != result->nativeRequests.cend()
-                                            && !bookProviders().resolve(it.value())) {
-                                            book.opensInNickel = true;
-                                            result->offered[book.key].reader = RecentReader::Nickel;
-                                        }
-                                    }
                                     if (ok && !result->books.isEmpty()
                                         && revision == progress->recentBooksRevision()) {
                                         drawer->cached = result;
                                         drawer->age.start();
                                     }
-                                    drawer->offered = result->offered;
-                                    reply(result->books);
+                                    drawer->present(result, reply);
                                     return;
                                 }
                                 const auto destination = drawer->offered.value(target).reader;
@@ -253,13 +269,11 @@ void ReaderCoordinator::enableRecentBooks(const QString &directory,
     reader->recentBooks = [=](int capacity, ReaderWindow::RecentBooksReady ready) {
         // A lookup without a reply prepares the row. It must never replace a
         // request from the drawer or clear the choices already on screen.
-        if (!ready) {
-            if (drawer->waiting || !drawer->offered.isEmpty())
-                return;
-            ready = [](const auto &) { };
-        }
+        if (!ready && (drawer->loading || !drawer->offered.isEmpty()))
+            return;
         if (!active() || drawer->checking) {
-            ready({});
+            if (ready)
+                ready({});
             return;
         }
         drawer->offered.clear();

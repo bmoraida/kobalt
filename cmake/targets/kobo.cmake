@@ -161,6 +161,19 @@ set(qt_libraries Qt${KOBALT_QT_MAJOR}::Widgets Qt${KOBALT_QT_MAJOR}::GuiPrivate
 set(kobalt_libraries ${kobalt_modules} kobalt-update ${qt_libraries} "${engine}" ${kobalt_engine_archives} z dl pthread)
 target_link_libraries(kobalt-code PRIVATE ${qt_libraries} ${kobalt_modules})
 
+option(KOBALT_OPENING_PROBE "Build the Clara BW opening experiment" OFF)
+if(KOBALT_OPENING_PROBE AND KOBALT_QT_MAJOR EQUAL 5)
+    target_compile_definitions(kobalt_engine PRIVATE KOBALT_OPENING_PROBE)
+    add_executable(kobalt-opening-probe EXCLUDE_FROM_ALL "${KOBALT_ROOT}/tests/unit/engine/opening_probe.cpp")
+    add_dependencies(kobalt-opening-probe reader-engine)
+    target_include_directories(kobalt-opening-probe PRIVATE "${KOBALT_ROOT}/tests/support" "${source}"
+        "${CMAKE_CURRENT_BINARY_DIR}" "${CRENGINE_SOURCE}/crengine/include" "${CRENGINE_BUILD}"
+        "${prefix}/include" "${prefix}/include/harfbuzz" "${prefix}/include/freetype2" "${prefix}/include/fribidi")
+    target_compile_definitions(kobalt-opening-probe PRIVATE ${kobo_definitions})
+    target_link_libraries(kobalt-opening-probe PRIVATE kobalt_engine ${qt_libraries} "${engine}" ${kobalt_engine_archives} z dl pthread)
+    target_link_options(kobalt-opening-probe PRIVATE "LINKER:--exclude-libs,ALL")
+endif()
+
 # NickelHook calls the reader from its ELF constructor. Link it after the
 # C++ modules so their globals exist when the reader starts diagnostics.
 # Both the loader and the embedded resources register through constructors.

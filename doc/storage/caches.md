@@ -43,7 +43,7 @@ Enable storage only if the file and cache version identify stable content and th
 
 The rendering policy is `rendering_version` in `cmake/cache-policy.cmake`, plus the names and contents of the bundled XML and packed hyphenation patterns.
 
-RC2 uses rendering version 90. RC1 used 51, and development builds used 52 through 64. Changes to justification, font fallback, writing modes, SVG dimensions, table layout and language-specific hyphenation can all change page breaks. The new policy also invalidates saved page estimates and text sample previews. It leaves parser formats, FictionBook conversions, book fingerprints and reading data unchanged.
+Rendering version 91 restores HarfBuzz kerning for runs outside the word cache. RC2 used rendering version 90. RC1 used 51, and development builds used 52 through 64. Changes to justification, font fallback, writing modes, SVG dimensions, table layout and language-specific hyphenation can all change page breaks. The new policy also invalidates saved page estimates and text sample previews. It leaves parser formats, FictionBook conversions, book fingerprints and reading data unchanged.
 
 - Bump `rendering_version` for shaping or layout changes not covered by CREngine's formatting version. Keep version 100 reserved for the final 1.0 release.
 - A cache with an older or missing policy keeps its parsed DOM and Kobalt markers. Blaze skips the old page list before decoding it, so it can still open a parsed book whose pages lack a column shift. It rebuilds styles and pagination once. Saving records the current policy.

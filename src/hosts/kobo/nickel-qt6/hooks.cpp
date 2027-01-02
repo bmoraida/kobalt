@@ -2,6 +2,7 @@
 #include "hooks.h"
 #include "bluetooth_veto.h"
 #include "periodic_sync.h"
+#include "hosts/kobo/common/google_analytics.h"
 #include "hosts/kobo/common/native_event_history.h"
 #include "hosts/kobo/common/native_tile_cover.h"
 #include "hosts/kobo/common/book_menu.h"
@@ -71,6 +72,30 @@ void kobalt::nickel_qt6::installBluetoothVetoHook()
 }
 
 static nh_hook readerHooks[] = {
+    { .sym = "_ZN24GoogleAnalyticsRequester10addToQueueERK4QUrl",
+      .sym_new = "kobalt_google_add",
+      .lib = "libnickel.so.1.0.0",
+      .out = nh_symoutptr(kobalt::nickel::nativeGoogleAdd),
+      .desc = "Pause Google Analytics during reading",
+      .optional = true },
+    { .sym = "_ZN24GoogleAnalyticsRequester9pumpQueueEv",
+      .sym_new = "kobalt_google_pump",
+      .lib = "libnickel.so.1.0.0",
+      .out = nh_symoutptr(kobalt::nickel::nativeGooglePump),
+      .desc = "Pause Google Analytics during reading",
+      .optional = true },
+    { .sym = "_ZN24GoogleAnalyticsRequester20internetIsAccessibleEv",
+      .sym_new = "kobalt_google_online",
+      .lib = "libnickel.so.1.0.0",
+      .out = nh_symoutptr(kobalt::nickel::nativeGoogleOnline),
+      .desc = "Skip Google Analytics Wi-Fi checks during reading",
+      .optional = true },
+    { .sym = "_ZN24GoogleAnalyticsRequester11sendRequestERK4QUrl",
+      .sym_new = "kobalt_google_send",
+      .lib = "libnickel.so.1.0.0",
+      .out = nh_symoutptr(kobalt::nickel::nativeGoogleSend),
+      .desc = "Pause Google Analytics during reading",
+      .optional = true },
     { .sym = "_ZN5Event12setExtraDataE4QMapI7QString8QVariantE",
       .sym_new = "kobalt_event_set_extra_data",
       .lib = "libnickel.so.1.0.0",

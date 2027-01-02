@@ -418,7 +418,7 @@ void checkChoice(EngineDocument &model, bool expected)
             "Document selected the wrong shaping path");
     model.releaseImages();
     require(!model.image(0).isNull(), "Cannot draw the shaping fixture");
-    require(koblazeWordWidths() == expected && koblazePairKerning() == expected
+    require(koblazeWordWidths() == expected && !koblazePairKerning()
                     && koblazeWordPairs() == expected && koblazePlainJoiner() == expected,
             "Another document changed the active shaping path");
 }

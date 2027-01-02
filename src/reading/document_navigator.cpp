@@ -52,7 +52,7 @@ bool NavigationTarget::apply(Engine &engine, const Handoff &handoff, int turned,
 
 int ReaderSession::DocumentNavigator::takePendingTurn()
 {
-    return std::exchange(pendingTurn, 0);
+    return pendingTurns.isEmpty() ? 0 : pendingTurns.takeFirst();
 }
 
 bool ReaderSession::DocumentNavigator::canTurn() const
@@ -64,20 +64,30 @@ bool ReaderSession::DocumentNavigator::canTurn() const
 
 void ReaderSession::DocumentNavigator::cancelPendingTurn()
 {
-    pendingTurn = 0;
+    pendingTurns.clear();
+    pendingKey = false;
 }
 
-bool ReaderSession::DocumentNavigator::turn(int direction)
+bool ReaderSession::DocumentNavigator::turn(int direction, bool tap)
 {
     if ((direction != -1 && direction != 1) || !canTurn())
         return false;
-    if (session.running || pendingTurn) {
-        if (pendingTurn != direction)
-            diagnostic("page-turn-buffered",
-                       { { "direction", direction }, { "replaced", pendingTurn != 0 } }, false);
-        pendingTurn = direction;
+    if (session.running || hasPendingTurn()) {
+        const bool replace = !tap && pendingKey && hasPendingTurn();
+        pendingKey = !tap;
+        if (replace)
+            pendingTurns.last() = direction;
+        else
+            pendingTurns.append(direction);
+        diagnostic("page-turn-buffered", { { "direction", direction }, { "replaced", replace } },
+                   false);
         return true;
     }
+    return startTurn(direction);
+}
+
+bool ReaderSession::DocumentNavigator::startTurn(int direction)
+{
     // An engine with the text of only some spine items continues past its
     // first and last page.
     if ((direction < 0 && session.page() == 0
@@ -88,7 +98,9 @@ bool ReaderSession::DocumentNavigator::turn(int direction)
     clearTarget();
     target_.delta = direction;
     session.cancelSearch();
-    session.scheduler.advance();
+    // A turn adopting the whole book has no use for a chapter preview.
+    const bool adopting = session.fullDocumentPending_ && session.desiredChapterMode < 0;
+    session.scheduler.advance(adopting ? 0 : direction);
     session.dispatch(true);
     return true;
 }

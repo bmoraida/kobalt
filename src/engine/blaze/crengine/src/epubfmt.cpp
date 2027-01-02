@@ -1516,6 +1516,9 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
         // Iterate all package/manifest/item
         lUInt16 item_id = doc->getElementNameIndex(U"item");
         for (int i=0; i<nb_manifest_items; i++) {
+            // Blaze: yield during package traversal without unwinding the parser.
+            if ((i & 31) == 0)
+                koblazePausePoint();
             if ( metadataOnly && !look_for_coverid && !look_for_epub3_cover && !look_for_coverxhtml_id) {
                 // No more stuff to find, stop iterating
                 break;
@@ -1646,6 +1649,8 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                 // Iterate all package/spine/itemref (each will make a book fragment)
                 int nb_itemrefs = spine->getChildCount();
                 for (int i=0; i<nb_itemrefs; i++) {
+                    if ((i & 31) == 0)
+                        koblazePausePoint();
                     ldomNode * item = spine->getChildNode(i);
                     if ( item->getNodeId() != itemref_id )
                         continue;
@@ -1798,6 +1803,8 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
     };
     int lastProgressPercent = 5;
     for ( size_t i=0; i<spineItemsNb; i++ ) {
+        if ((i & 15) == 0)
+            koblazePausePoint();
         if ( progressCallback ) {
             int percent = 5 + 95 * i / spineItemsNb;
             if ( percent > lastProgressPercent ) {

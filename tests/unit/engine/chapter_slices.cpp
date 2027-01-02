@@ -5,6 +5,7 @@
 #include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "page_checksum.h"
+#include "opening_probe.h"
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -19,6 +20,14 @@ using namespace kobalt;
 namespace kobalt {
 struct ReaderLocationProbe
 {
+    static bool hasAhead(const EngineDocument &model) { return bool(model.ahead_); }
+
+    static bool importing(const EngineDocument &model) { return bool(model.importing_); }
+
+    static int windowLast(const EngineDocument &model) { return model.windowLast_; }
+
+    static QString bodyKey(const EngineDocument &model) { return model.bodyFontKey(); }
+
     static bool replacing(const EngineDocument &model) { return model.replacingSlice_; }
 
     static int end(const EngineDocument &model) { return model.sliceEnd_; }
@@ -151,6 +160,122 @@ QString pageRecord(EngineDocument &model)
 {
     const QImage image = model.image(model.page());
     return model.pageStart(model.page()) + ' ' + test::pageChecksum(image);
+}
+
+void savedWindow()
+{
+    setChapterModeOverride(2);
+    const auto restore = qScopeGuard([] { setChapterModeOverride(-1); });
+    const auto files = test::engineBook(false, 4, 12);
+    const QByteArray fingerprint(64, 'c');
+    EngineDocument initial(test::readerFonts());
+    initial.setDocumentCache({}, fingerprint, "resume", 0);
+    open(initial, files, { 600, 800 }, 1,
+         { { "koblaze_first_spine_item", 1 }, { "koblaze_last_spine_item", 1 } });
+    require(initial.pages() > 2 && initial.go(initial.pages() - 2), "Missing saved passage");
+    const auto position = initial.pageStart(initial.page());
+    const QJsonObject body{ { "key", ReaderLocationProbe::bodyKey(initial) }, { "urem256", 256 } };
+    for (bool normalize : { true, false }) {
+        EngineDocument model(test::readerFonts());
+        model.setDocumentCache({}, fingerprint, "resume", 0);
+        open(model, files, { 600, 800 }, 1,
+             { { "position", position },
+               { "normalize_body_font_size", normalize },
+               { "whole_body_font", body } });
+        require(model.pageStart(model.page()) == position, "Opening moved the saved passage");
+        require(ReaderLocationProbe::windowLast(model) >= 2,
+                "A saved passage should include the next chapter when it fits");
+        const auto before = pageRecord(model);
+        require(model.turnInWindow(1) && model.turnInWindow(1) && model.turnInWindow(-1)
+                        && model.turnInWindow(-1) && pageRecord(model) == before,
+                "Returning across a grouped chapter changed the saved page");
+    }
+}
+
+void chapterHandoff()
+{
+    const auto files = test::engineBook(false, 2, 30);
+    QString expected;
+    for (int turn : { 0, 1, -1 }) {
+        EngineDocument model(test::readerFonts());
+        model.setChapterSlices(25);
+        open(model, files, { 600, 800 }, 1,
+             { { "koblaze_first_spine_item", 1 }, { "normalize_body_font_size", false } });
+        require(model.page() == 0 && model.pages() > 1, "Expected the start of chapter two");
+        const auto shown = pageRecord(model);
+        if (turn) {
+            bool tapped = false;
+            model.prepareAhead(
+                    [&] {
+                        tapped = tapped || ReaderLocationProbe::hasAhead(model);
+                        return !tapped;
+                    },
+                    [&](int direction) { return direction == turn; });
+            require(tapped && pageRecord(model) == shown, "Preparation changed the visible page");
+            require(ReaderLocationProbe::hasAhead(model) == (turn == -1),
+                    "Only a backward turn should take over the previous chapter");
+        }
+        require(model.turnInWindow(turn ? turn : -1), "Could not leave the first page");
+        if (!turn)
+            expected = pageRecord(model);
+        else if (turn < 0)
+            require(pageRecord(model) == expected, "The handoff changed the previous page");
+        else
+            require(model.page() == 1, "An opposite turn left the current chapter");
+    }
+
+    // The direction matches the prefetch, but the next page is still here.
+    EngineDocument model(test::readerFonts());
+    model.setChapterSlices(25);
+    open(model, files, { 600, 800 }, 1,
+         { { "koblaze_first_spine_item", 0 }, { "normalize_body_font_size", false } });
+    require(model.pages() > 3, "Expected three turns inside the first chapter");
+    model.prepareAhead([] { return true; });
+    require(!ReaderLocationProbe::hasAhead(model), "Opened a distant chapter before it was needed");
+    const int last = model.pages() - 1;
+    require(model.go(last), "Cannot reach the last page");
+    const auto lastPage = pageRecord(model);
+    require(model.go(last - 1), "Cannot reach the page before the last");
+    bool tapped = false, claimed = false;
+    model.prepareAhead(
+            [&] {
+                tapped = tapped || ReaderLocationProbe::hasAhead(model);
+                return !tapped;
+            },
+            [&](int direction) {
+                claimed = direction == 1;
+                return claimed;
+            });
+    require(tapped && !claimed && model.turnInWindow(1) && pageRecord(model) == lastPage,
+            "An ordinary turn waited for the next chapter");
+
+    // Interrupt inside the import, before a usable next document exists.
+    for (int direction : { -1, 1 }) {
+        EngineDocument fresh(test::readerFonts());
+        fresh.setChapterSlices(25);
+        open(fresh, files, { 600, 800 }, 1,
+             { { "koblaze_first_spine_item", 0 }, { "normalize_body_font_size", false } });
+        require(fresh.go(last - 1), "Could not position before an import");
+        const auto before = pageRecord(fresh);
+        bool interrupted = false;
+        fresh.prepareAhead(
+                [&] {
+                    interrupted = interrupted || ReaderLocationProbe::importing(fresh);
+                    return !interrupted;
+                },
+                [direction](int next) { return next == direction; });
+        require(interrupted && ReaderLocationProbe::importing(fresh) == (direction == 1)
+                        && !ReaderLocationProbe::hasAhead(fresh) && pageRecord(fresh) == before,
+                "Only a forward turn should retain a private import");
+        require(fresh.turnInWindow(direction), "Turn after a paused import failed");
+        if (direction == 1) {
+            require(pageRecord(fresh) == lastPage, "Paused import changed the last page");
+            fresh.prepareAhead([] { return true; });
+            require(!ReaderLocationProbe::importing(fresh) && ReaderLocationProbe::hasAhead(fresh)
+                            && fresh.turnInWindow(1) && fresh.page() == 0,
+                    "Could not finish the paused chapter");
+        }
+    }
 }
 
 // Chapter mode must give the pages of the whole book, pixel for pixel.
@@ -561,20 +686,7 @@ void preparationContinuity(bool record, size_t budget)
 }
 
 // Sentences of varied length, so that page breaks fall in many places.
-QByteArray prose(int seed, int sentences)
-{
-    static const QByteArray words[] = { "reader",   "chapter", "keeps", "the",  "page",
-                                        "turning",  "quietly", "while", "a",    "lantern",
-                                        "flickers", "beside",  "old",   "town", "walls" };
-    QByteArray text;
-    for (int sentence = 0; sentence < sentences; ++sentence) {
-        const int length = 4 + (seed * 7 + sentence * 5) % 13;
-        for (int word = 0; word < length; ++word)
-            text += words[(seed * 3 + sentence * 11 + word * 7) % 15]
-                    + QByteArray(word + 1 < length ? " " : ". ");
-    }
-    return text;
-}
+using test::opening::prose;
 
 void fontChangeContinuity()
 {
@@ -1284,6 +1396,24 @@ void shapingOfFirstLayout()
         state = model.state();
     }
 }
+
+void openingWindow(bool report, bool prepare = false)
+{
+    const auto previous = qgetenv("KOBALT_OPENING_PAGES");
+    const auto chapter = qgetenv("KOBALT_CHAPTER_PAGES");
+    const auto restore = qScopeGuard([&] {
+        setChapterModeOverride(-1);
+        const auto reset = [](const char *key, const QByteArray &value) {
+            if (value.isNull())
+                qunsetenv(key);
+            else
+                qputenv(key, value);
+        };
+        reset("KOBALT_OPENING_PAGES", previous);
+        reset("KOBALT_CHAPTER_PAGES", chapter);
+    });
+    test::opening::run(test::readerFonts(), report ? 12 : 1, prepare);
+}
 } // namespace
 
 // Check layout, search and navigation across slices of long chapters.
@@ -1292,6 +1422,10 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
 #if __has_include(<koblaze.h>)
     const auto group = app.arguments().value(1);
+    if (group == "opening" || group == "opening-prepared") {
+        openingWindow(true, group == "opening-prepared");
+        return 0;
+    }
     require(argc == 1
                     || (argc == 2
                         && (group == "layout" || group == "turns" || group == "continuity"
@@ -1304,6 +1438,8 @@ int main(int argc, char **argv)
     }
     if (argc == 1 || group == "turns") {
         startOnEmptyPage();
+        savedWindow();
+        chapterHandoff();
         sameTurns();
         if (group == "turns")
             return 0;
@@ -1331,6 +1467,7 @@ int main(int argc, char **argv)
     steadyNumbers();
     jumpAfterTurnBack();
     shapingOfFirstLayout();
+    openingWindow(false);
     overlappingSearchHits();
     searchBetweenDetails();
     countPreviousChapter();

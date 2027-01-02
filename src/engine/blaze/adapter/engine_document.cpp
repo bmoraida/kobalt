@@ -1341,7 +1341,21 @@ bool EngineDocument::fastShaping() const
 void EngineDocument::activateFastShaping() const
 {
     const bool fast = fastShaping();
-    koblazeSetPairKerning(fast);
+#ifdef KOBALT_OPENING_PROBE
+    // Test the four paths independently in a dedicated device build.
+    const auto mask = qgetenv("PROBE_SHAPING_MASK");
+    if (fast && !mask.isEmpty()) {
+        const int flags = mask.toInt();
+        koblazeSetPairKerning(flags & 1);
+        koblazeSetWordWidths(flags & 2);
+        koblazeSetWordPairs(flags & 4);
+        koblazeSetPlainJoiner(flags & 8);
+        return;
+    }
+#endif
+    // Keep HarfBuzz kerning. Reconstructing and checking the adjustment
+    // for each glyph pair can cost more than shaping the complete run.
+    koblazeSetPairKerning(false);
     koblazeSetWordWidths(fast);
     koblazeSetWordPairs(fast);
     koblazeSetPlainJoiner(fast);

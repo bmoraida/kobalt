@@ -1049,6 +1049,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // that decision, so the fallback is still reported once it opens.
     bool wholeBookDeclinedOnOpen = saved.value("koblaze_whole_book_declined").toBool();
     const int mode = chapterMode();
+    openingPages_ = 0;
     const bool wholeBookAllowed = !wholeBookDeclinedOnOpen
             && wholeBookFitsBudget(markupBytes, openBudget)
             && (!source->resources || markupBytes <= source->resources->wholeBookLimit());
@@ -1067,6 +1068,10 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         wholeBookDeclinedOnOpen = !mode && !wholeBookAllowed;
         const int item = qMax(0, spineItemIndex(bookmark));
         slicePages_ = chapterSlicePages();
+        if (mode == 2 && bookmark.isEmpty()) {
+            const auto opening = qgetenv("KOBALT_OPENING_PAGES");
+            openingPages_ = opening.isNull() ? 2 : opening.toInt();
+        }
         firstSpineItem = slicePages_ > 0 ? item : qMax(0, item - 1);
         lastSpineItem = slicePages_ > 0 ? item : item + 1;
     }
@@ -1115,9 +1120,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     if (!source->book)
         source->book = std::make_shared<OpenBook>(source->identity);
     source_ = std::move(source);
-    const bool hybridOpening = mode == 2 && normalizeBodyFontSize_ && slices() && !source_->parent
+    const bool hybridOpening = mode == 2 && slices() && !source_->parent
             && !saved.contains("koblaze_first_spine_item");
-    if (hybridOpening || (replacing && normalizeBodyFontSize_)) {
+    if ((hybridOpening || replacing) && normalizeBodyFontSize_) {
         const auto record = saved.value("whole_body_font").toObject();
         const int measured = record.value("urem256").toInt(-1);
         if (!cacheFingerprint_.isEmpty() && validBodyFontSize(measured)
@@ -1128,7 +1133,11 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
                     qt::object({ { "key", record.value("key") }, { "urem256", measured } });
         }
     }
-    const bool groupOpening = hybridOpening && wholeBookAllowed && source_->bodyFontSize < 0;
+    // At a saved passage the next turn can already cross a chapter. Use
+    // the normal opening window even when the body size is known.
+    const bool groupOpening = hybridOpening && wholeBookAllowed
+            && (!bookmark.isEmpty() || (normalizeBodyFontSize_ && source_->bodyFontSize < 0));
+    const int openingBodySize = source_->bodyFontSize;
     // Choose the document stylesheet before Blaze checks the cached layout.
     applyStyleSheet();
     openingTimes_["model_prepare_ms"] = double(phase.restart());
@@ -1166,6 +1175,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         koblazeSetSpineWindow(firstSpineItem, lastSpineItem,
                               groupOpening || !path.empty() ? &target : nullptr);
 #endif
+        const auto loadStart = phase.nsecsElapsed();
         if (source_->singleDocument()) {
             const auto format = source_->resources->format();
             const auto parser = format == ResourceCache::Format::FictionBook ? doc_format_fb2
@@ -1177,6 +1187,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         } else {
             loaded = engine_->LoadDocument(LVCreateMemoryStream(), false, source_->container);
         }
+        // Part of model_parse_ms. A cache hit can still restore a complete DOM.
+        openingTimes_["model_load_document_ms"] = (phase.nsecsElapsed() - loadStart) / 1e6;
 #if __has_include(<koblaze.h>)
         koblazeSetSpineWindow(-1, -1);
         if (target.index >= 0) {
@@ -1194,7 +1206,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         auto single = saved;
         single["koblaze_first_spine_item"] = firstSpineItem;
         single["koblaze_last_spine_item"] = firstSpineItem;
-        source_->bodyFontSize = -1;
+        source_->bodyFontSize = openingBodySize;
         if (error)
             error->clear();
         return openSource(source_, size, single, error, std::move(progress), result,
@@ -1351,8 +1363,10 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         sliceTarget_ = textBefore(bookmark);
     activateFastShaping();
     applySlice();
+    const auto renderStart = phase.nsecsElapsed();
     engine_->Render();
     engine_->groupColumns(hideNonlinearFragments_, chapterStartsSpread_);
+    openingTimes_["model_initial_render_ms"] = (phase.nsecsElapsed() - renderStart) / 1e6;
     openingTimes_["model_paginate_ms"] = double(phase.restart());
     openingTimes_["model_layout_reused"] = openedFromCache_ && !callback.didPaginate();
     cutSlice();
@@ -1361,6 +1375,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     if (!extendSlice())
         throw KoblazeRenderCancelled();
 #endif
+    // A short first pass can require additional layouts to find a safe end.
+    openingTimes_["model_cut_and_extend_ms"] = phase.nsecsElapsed() / 1e6;
+    openingTimes_["model_initial_pages"] = engine_->getPageCount();
     spineItemCount_ = spineItems().size();
     windowFirst_ = firstSpineItem < 0 ? -1 : firstSpineItem;
     windowLast_ = firstSpineItem < 0 ? -1 : qMin(lastSpineItem, spineItemCount_ - 1);
@@ -1912,7 +1929,7 @@ void EngineDocument::prepareChapterIndexes(const EngineDocument &shown,
     chapterGraph();
 }
 
-void EngineDocument::prepareNextItem(const std::function<bool()> &current)
+void EngineDocument::prepareNextItem(const std::function<bool()> &current, bool canPark)
 {
     if (slicePages_ <= 0 || windowFirst_ < 0)
         return;
@@ -1923,7 +1940,7 @@ void EngineDocument::prepareNextItem(const std::function<bool()> &current)
     if (next < 0 || (slices() && sliceEnd_ < spineItemText()))
         return;
     const auto unit = neighbouringUnit(next, 1);
-    auto *prepared = openAhead(unit.first, current, unit.second);
+    auto *prepared = openAhead(unit.first, current, unit.second, nullptr, canPark);
     if (!prepared)
         return;
     const StopCheck check(current);
@@ -1938,6 +1955,11 @@ void EngineDocument::prepareNextItem(const std::function<bool()> &current)
         }
         prepared->sliceInterrupt_ = nullptr;
         if (current && !current())
+            return;
+        // A regular turn can still interrupt drawing and invalidate the
+        // side document. Keep the completed import intact until the last
+        // page, where a crossing can take over the preview as well.
+        if (canPark)
             return;
         // The turn into this unit shows its first page and its place in
         // the contents. Both are made here, in idle time: the image with
@@ -1989,7 +2011,7 @@ void EngineDocument::preparePreviousItem(const std::function<bool()> &current)
 }
 
 EngineDocument *EngineDocument::openAhead(int item, const std::function<bool()> &current, int last,
-                                          QString *error)
+                                          QString *error, bool canPark)
 {
     if (windowFirst_ < 0 || !source_ || !engine_ || item < 0 || item >= spineItemCount_)
         return nullptr;
@@ -2007,6 +2029,17 @@ EngineDocument *EngineDocument::openAhead(int item, const std::function<bool()> 
         && lookupUnit_.document->slicePages_ == slicePages_)
         ahead = std::move(lookupUnit_.document);
     lookupUnit_ = {};
+    // Only speculative forward preparation can start a resumable import.
+    // A direct crossing can resume one, but never needs to start one.
+    if (!ahead && (importing_ || canPark)) {
+        ahead = takeKept(unit.first, settings);
+        if (!ahead)
+            ahead = importAhead(settings, current, error);
+        if (!ahead && (importing_ || (current && !current())))
+            return nullptr;
+    }
+    if (ahead)
+        importing_.reset();
     if (!ahead)
         ahead = loadUnit(unit.first, settings, current, error);
     if (!ahead)
@@ -2065,9 +2098,7 @@ std::unique_ptr<EngineDocument> EngineDocument::loadUnit(int first, const QJsonO
     return document;
 }
 
-std::unique_ptr<EngineDocument> EngineDocument::openSide(const QJsonObject &settings,
-                                                         const std::function<bool()> &current,
-                                                         QString *error)
+std::unique_ptr<EngineDocument> EngineDocument::newSide() const
 {
     auto side = std::make_unique<EngineDocument>(fonts_);
     // What the host gave this document and a saved state does not hold.
@@ -2078,6 +2109,14 @@ std::unique_ptr<EngineDocument> EngineDocument::openSide(const QJsonObject &sett
     side->cachePolicy_ = cachePolicy_;
     side->cacheBytes_ = cacheBytes_;
     side->emptyUnitDirection_ = emptyUnitDirection_;
+    return side;
+}
+
+std::unique_ptr<EngineDocument> EngineDocument::openSide(const QJsonObject &settings,
+                                                         const std::function<bool()> &current,
+                                                         QString *error)
+{
+    auto side = newSide();
     // A tap must not wait for this work. The load and the style pass ask
     // the check, the layout asks the interrupt. A stopped document is
     // dropped, and the next call starts again.
@@ -2154,6 +2193,8 @@ struct EngineDocument::FullBuild
     // "Still current" of the job that lets the build run. False parks it.
     std::function<bool()> current;
     std::unique_ptr<EngineDocument> document;
+    std::shared_ptr<ReaderSource> chapterSource;
+    QJsonObject chapterSettings;
     QString key;
     QSize size;
     QVector<ChapterLink> contents, graph;
@@ -2253,7 +2294,8 @@ struct EngineDocument::FullBuild
         int noCancel = 0, parserCanStop = 0;
         koblazeSwapCancelScopes(&noCancel, &parserCanStop);
         koblazeSetPausePoint(nullptr, nullptr);
-        ldomDocCache::koblazeSuspend(true);
+        if (!chapterSource)
+            ldomDocCache::koblazeSuspend(true);
         ++parks;
         state = State::Parked;
         changed.wakeAll();
@@ -2264,7 +2306,8 @@ struct EngineDocument::FullBuild
         // Its font files can have the same names and sizes as this book's.
         useDocumentFontSource(fontSource);
 #  endif
-        ldomDocCache::koblazeSuspend(false);
+        if (!chapterSource)
+            ldomDocCache::koblazeSuspend(false);
         koblazeSwapCancelScopes(&noCancel, &parserCanStop);
         TextLangMan::setMainLang(mainLanguage);
         TextLangMan::koblazeSetQuoteLevels(levels);
@@ -2274,7 +2317,8 @@ struct EngineDocument::FullBuild
         koblazeSetWordWidths(wordWidths);
         koblazeSetWordPairs(wordPairs);
         koblazeSetPlainJoiner(plainJoiner);
-        koblazeSetSpineWindow(-1, -1);
+        if (!chapterSource)
+            koblazeSetSpineWindow(-1, -1);
         koblazeSetPausePoint(&FullBuild::pausePoint, this);
         StopCheck::resume();
         return !abandoned && !memoryExceeded.load(std::memory_order_relaxed);
@@ -2289,6 +2333,76 @@ struct EngineDocument::FullBuild
     }
 };
 #endif
+
+std::unique_ptr<EngineDocument> EngineDocument::importAhead(const QJsonObject &settings,
+                                                            const std::function<bool()> &current,
+                                                            QString *error)
+{
+    if (importing_
+        && (importing_->chapterSource != source_ || importing_->size != size_
+            || importing_->chapterSettings != settings
+            || importing_->document->userStyleSheet_ != userStyleSheet_
+            || importing_->document->slicePages_ != slicePages_)) {
+        // A lookup can discover a stale import. Fall back to the caller's
+        // ordinary load instead of starting an unrelated resumable job.
+        importing_.reset();
+        return nullptr;
+    }
+    if (!importing_) {
+        if (!current || !current())
+            return nullptr;
+        auto build = std::make_shared<FullBuild>();
+        auto *state = build.get();
+        state->chapterSource = source_;
+        state->chapterSettings = settings;
+        state->size = size_;
+        state->document = newSide();
+        state->thread = new BuildThread([state] {
+            {
+                QMutexLocker lock(&state->mutex);
+                while (state->state != FullBuild::State::Running)
+                    state->changed.wait(&state->mutex);
+            }
+            auto &side = state->document;
+            bool opened = false;
+            if (!state->abandoned) {
+                const StopCheck check([state] { return state->wanted(); });
+                side->openInterrupt_ = [&check] { return check.requested(); };
+                koblazeSetPausePoint(&FullBuild::pausePoint, state);
+                try {
+                    opened = side->openSource(state->chapterSource, state->size,
+                                              state->chapterSettings, &state->failure);
+                } catch (...) {
+                    opened = false;
+                }
+                koblazeSetPausePoint(nullptr, nullptr);
+                side->openInterrupt_ = nullptr;
+            }
+            if (!opened || state->abandoned)
+                side.reset();
+            state->finish(std::move(side));
+        });
+        state->thread->setStackSize(engineThreadStackBytes);
+        state->thread->start();
+        if (!state->thread->isRunning()) {
+            state->finish(nullptr);
+            return nullptr;
+        }
+        importing_ = std::move(build);
+    }
+    DiagnosticOperation load("chapter-load", [&current] { return current && !current(); });
+    if (importing_->run(current) != FullBuild::State::Done)
+        return nullptr;
+    if (diagnosticsActive())
+        diagnostic("chapter-import-finished",
+                   { { "parks", importing_->parks }, { "opened", bool(importing_->document) } },
+                   false);
+    auto document = std::move(importing_->document);
+    if (!document && error)
+        *error = importing_->failure;
+    importing_.reset();
+    return document;
+}
 
 void EngineDocument::retire(std::unique_ptr<EngineDocument> old)
 {
@@ -2887,6 +3001,7 @@ std::unique_ptr<EngineDocument> EngineDocument::takeKept(int first, const QJsonO
 
 void EngineDocument::dropSideDocuments()
 {
+    importing_.reset();
     lookupUnit_ = {};
     building_.reset();
     full_.reset();

@@ -316,7 +316,13 @@ void Reader::bind(std::unique_ptr<kobalt::ReadingBook> openedBook,
         }
         refreshRenderNotice();
     };
-    this->session->turnBoundary = [this](int direction) { turnPage(direction, 0, false); };
+    this->session->turnBoundary = [this](int direction) {
+        if (direction > 0 && takesInput() && !annotation->mode() && !annotation->saving()
+            && !positionPromptOpen() && !closeSaveError && !hasWarningOrErrorDialog()
+            && !book->deviceTransition() && !appearanceEdit->panelOpen()
+            && !appearanceEdit->applying())
+            hostLifecycle->requestFinishChoice();
+    };
     this->session->printedLabelsChanged = [this] {
         if (pageScrubber->isVisible())
             pageScrubber->refreshPageLabels();

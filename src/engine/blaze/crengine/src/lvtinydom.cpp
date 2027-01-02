@@ -3098,6 +3098,8 @@ bool tinyNodeCollection::loadNodeData(lUInt16 type, ldomNode ** list, int nodeco
 {
     int count = ((nodecount + TNC_PART_LEN - 1) >> TNC_PART_SHIFT);
     for (lUInt16 i=0; i<count; i++) {
+        // Blaze: a background restore can park between compressed blocks.
+        koblazePausePoint();
         int offs = i*TNC_PART_LEN;
         int sz = TNC_PART_LEN;
         if (offs + sz > nodecount) {
@@ -6603,6 +6605,9 @@ bool lxmlDocBase::deserializeMaps( SerialBuf & buf )
     if ( idmsize < 20000 )
         _idNodeMap.resize( idmsize*2 );
     for ( unsigned i=0; i<idmsize; i++ ) {
+        // Blaze: the map belongs to the restoring document alone.
+        if ( (i & 255) == 0 )
+            koblazePausePoint();
         lUInt32 key;
         lUInt32 value;
         buf >> key;
@@ -20088,6 +20093,9 @@ bool tinyNodeCollection::validateDocument()
         }
         ldomNode * buf = _elemList[i];
         for ( int j=0; j<sz; j++ ) {
+            // Blaze: yield outside font selection and storage operations.
+            if ( (j & 255) == 0 )
+                koblazePausePoint();
             buf[j].setDocumentIndex( _docIndex );
             if ( buf[j].isElement() ) {
                 lUInt16 style = getNodeStyleIndex( buf[j]._handle._dataIndex );
