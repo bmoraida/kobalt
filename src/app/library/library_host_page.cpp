@@ -11,6 +11,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include <QPainter>
+#include <QTextDocument>
 #include <QTextDocumentFragment>
 #include <QTextLayout>
 #include <QtMath>
